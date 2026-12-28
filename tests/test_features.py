@@ -62,9 +62,8 @@ class TestTissueVolumes:
         }
 
     def test_the_fractions_of_the_seven_tissues_sum_to_one(self) -> None:
-        seg = np.zeros((4, 4, 4))
-        for value in range(1, 8):
-            seg.reshape(-1)[value * 5 : value * 5 + value] = value
+        # Tissue v gets v voxels (1 + 2 + ... + 7 = 28), laid out along one axis.
+        seg = np.repeat(np.arange(1, 8), np.arange(1, 8)).reshape(28, 1, 1)
 
         volumes = tissue_volumes(seg, voxel_mm3=0.125)
 
@@ -173,11 +172,15 @@ class TestComputeFeatures:
 def test_the_tissue_numbers_match_the_archives_dseg_table() -> None:
     table = pd.read_csv(REAL_DSEG, sep="\t")
 
-    # dseg.tsv lists "index, name, abbreviation"; our short names are lower-cased abbreviations.
-    in_archive = {
-        int(row["index"]): str(row["abbreviation"]).lower()
-        for row in table.to_dict("records")
-        if int(row["index"]) > 0
+    # dseg.tsv lists "index, name, abbreviation"; our short names are its lower-cased abbreviations.
+    assert dict(zip(table["index"], table["abbreviation"].str.lower(), strict=True)) == {
+        0: "bg",
+        1: "csf",
+        2: "gm",
+        3: "wm",
+        4: "lv",
+        5: "cbm",
+        6: "sgm",
+        7: "bs",
     }
-    assert in_archive == {1: "csf", 2: "gm", 3: "wm", 4: "lv", 5: "cbm", 6: "sgm", 7: "bs"}
-    assert in_archive == TISSUES
+    assert TISSUES == {1: "csf", 2: "gm", 3: "wm", 4: "lv", 5: "cbm", 6: "sgm", 7: "bs"}

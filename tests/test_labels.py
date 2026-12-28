@@ -316,9 +316,10 @@ class TestFindDatasetDir:
             find_dataset_dir(tmp_path)
 
     def test_two_dataset_folders_are_an_error(self, tmp_path: Path) -> None:
-        for name in ("a", "b"):
-            (tmp_path / name).mkdir()
-            (tmp_path / name / "participants.tsv").write_text("x")
+        (tmp_path / "a").mkdir()
+        (tmp_path / "a" / "participants.tsv").write_text("x")
+        (tmp_path / "b").mkdir()
+        (tmp_path / "b" / "participants.tsv").write_text("x")
 
         with pytest.raises(
             ValueError, match=re.escape(f"More than one dataset folder in {tmp_path}: ['a', 'b']")

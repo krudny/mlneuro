@@ -539,19 +539,20 @@ class TestCacheFingerprint:
         )
         assert config_fingerprint(SYNTHETIC_PREPROCESSING) != config_fingerprint(shifted)
 
+    def test_a_missing_meta_file_gives_no_fingerprint(self, tmp_path: Path) -> None:
+        assert read_cache_fingerprint(tmp_path, "k") is None
+
     @pytest.mark.parametrize(
         "content",
         [
-            pytest.param(None, id="missing-file"),
             pytest.param("{not json", id="corrupt-json"),
             pytest.param("{}", id="no-fingerprint-key"),
         ],
     )
-    def test_a_missing_or_unreadable_meta_file_gives_no_fingerprint(
-        self, tmp_path: Path, content: str | None
+    def test_an_unreadable_meta_file_gives_no_fingerprint(
+        self, tmp_path: Path, content: str
     ) -> None:
-        if content is not None:
-            (tmp_path / "k_meta.json").write_text(content)
+        (tmp_path / "k_meta.json").write_text(content)
 
         assert read_cache_fingerprint(tmp_path, "k") is None
 

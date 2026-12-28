@@ -14,14 +14,20 @@ from .conftest import make_labels_table
 class TestMakeFolds:
     # ------------------ invariants ----------------
 
-    def test_every_subject_is_in_exactly_one_fold_per_repeat(self) -> None:
+    @pytest.mark.parametrize(
+        "repeat", [0, 1, 2], ids=["first-repeat", "second-repeat", "third-repeat"]
+    )
+    def test_every_subject_is_in_exactly_one_fold_in_each_repeat(self, repeat: int) -> None:
         labels = make_labels_table()
 
         folds = make_folds(labels, n_folds=5, n_repeats=3, seed=42)
 
-        for repeat in range(3):
-            part = folds[folds["repeat"] == repeat]
-            assert sorted(part["subject_id"]) == sorted(labels["subject_id"])
+        part = folds[folds["repeat"] == repeat]
+        assert sorted(part["subject_id"]) == sorted(labels["subject_id"])
+
+    def test_there_is_one_row_per_subject_and_repeat(self) -> None:
+        folds = make_folds(make_labels_table(), n_folds=5, n_repeats=3, seed=42)
+
         assert len(folds) == 62 * 3
 
     def test_each_combination_of_label_and_method_is_spread_over_the_folds_as_evenly_as_possible(
