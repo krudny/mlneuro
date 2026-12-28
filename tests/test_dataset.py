@@ -3,16 +3,23 @@
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import torch
 from pandas.testing import assert_frame_equal
 from torch.utils.data import DataLoader
 
+from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
 from fetal_mri_spina_bifida_xai.dataset import FetalMRIDataset, Item, get_fold
 from fetal_mri_spina_bifida_xai.splits import make_folds
 
-from .conftest import CACHE_SHAPE, make_labels_table, write_cache
+from .conftest import (
+    CACHE_SHAPE,
+    SYNTHETIC_PREPROCESSING,
+    make_labels_table,
+    write_cache,
+)
 
 
 class TestFetalMRIDataset:
@@ -72,6 +79,54 @@ class TestFetalMRIDataset:
         assert batch["image"].dtype == torch.float32
         assert batch["label"].tolist() == [0, 0, 1, 1]
         assert batch["subject_id"] == ["sub-001", "sub-002", "sub-003", "sub-004"]
+
+    # ------------------ stale cache ----------------
+
+    def test_a_cache_built_with_the_configured_settings_is_accepted(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 2})
+        write_cache(tmp_path, labels)
+
+        dataset = FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)
+
+        assert dataset[0]["image"].shape == (1, *CACHE_SHAPE)
+
+    def test_a_cache_built_with_other_settings_is_rejected_at_construction(
+        self, tmp_path: Path
+    ) -> None:
+        labels = make_labels_table({(0, "mial"): 1})
+        write_cache(tmp_path, labels)
+        other = PreprocessingConfig((1.0, 1.0, 1.0), (16, 16, 16), 4.0, (0.5, 99.5))
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape("Cache of sub-001_rec-mial_T2w was built with other preprocessing"),
+        ):
+            FetalMRIDataset(labels, tmp_path, preprocessing=other)
+
+    def test_a_cache_without_metadata_is_rejected_when_settings_are_given(
+        self, tmp_path: Path
+    ) -> None:
+        labels = make_labels_table({(0, "mial"): 1})
+        write_cache(tmp_path, labels)
+        (tmp_path / "sub-001_rec-mial_T2w_meta.json").unlink()
+
+        with pytest.raises(ValueError, match=re.escape("(stored None, configured")):
+            FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)
+
+    def test_an_array_of_the_wrong_shape_is_rejected_when_it_is_loaded(
+        self, tmp_path: Path
+    ) -> None:
+        labels = make_labels_table({(0, "mial"): 1})
+        write_cache(tmp_path, labels)
+        array = tmp_path / "sub-001_rec-mial_T2w_image.npy"
+        np.save(array, np.zeros((8, 8, 8), dtype=np.float16))
+        dataset = FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape(f"Cached image {array} has shape (8, 8, 8), expected (16, 16, 16)"),
+        ):
+            dataset[0]
 
     # ------------------ errors ----------------
 

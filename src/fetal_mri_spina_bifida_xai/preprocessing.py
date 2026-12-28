@@ -4,12 +4,15 @@ The segmentation is used only to find the brain (voxels > 0): its bounding box a
 which intensities are normalised. Its tissue labels never reach the image.
 """
 
+import hashlib
+import json
 import logging
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import BinaryIO
 
 import nibabel as nib
 import numpy as np
@@ -21,6 +24,10 @@ from .config import PreprocessingConfig
 from .labels import resolve_path
 
 logger = logging.getLogger(__name__)
+
+# Bump when the pipeline code changes the arrays it writes for the same settings: every cache
+# built before is then treated as stale.
+PIPELINE_VERSION = 1
 
 Array = npt.NDArray[np.floating] | npt.NDArray[np.integer] | npt.NDArray[np.bool_]
 Slices = tuple[slice, slice, slice]
@@ -291,12 +298,56 @@ def preprocess_volume(
     return normalised, fitted_mask.astype(np.uint8)
 
 
-def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConfig) -> Outcome:
-    """Preprocess one volume into ``out_dir`` unless it is already there.
+def config_fingerprint(config: PreprocessingConfig) -> str:
+    """Identify the settings (and pipeline version) that decide what a cached array contains.
 
-    The image is stored as float16 (``<key>_image.npy``) and the mask as uint8
-    (``<key>_mask.npy``). Files are written under a temporary name and renamed, so an interrupted
-    run never leaves a half-written file that a rerun would skip.
+    Args:
+        config: Preprocessing settings.
+
+    Returns:
+        A short hex digest; equal settings give equal digests.
+    """
+    payload = json.dumps({"version": PIPELINE_VERSION, **asdict(config)}, sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def cache_meta_path(out_dir: Path, key: str) -> Path:
+    """Path of the file that records which settings produced the cache of ``key``."""
+    return out_dir / f"{key}_meta.json"
+
+
+def read_cache_fingerprint(out_dir: Path, key: str) -> str | None:
+    """Read the fingerprint stored with a cached volume.
+
+    Args:
+        out_dir: Cache directory.
+        key: Cache key of the volume.
+
+    Returns:
+        The stored fingerprint, or None if the file is missing or unreadable.
+    """
+    try:
+        return str(json.loads(cache_meta_path(out_dir, key).read_text())["fingerprint"])
+    except (FileNotFoundError, json.JSONDecodeError, KeyError):
+        return None
+
+
+def _write_atomically(path: Path, write: Callable[[BinaryIO], object]) -> None:
+    """Write through a temporary name and rename, so no reader ever sees half a file."""
+    partial = path.with_name(path.name + ".partial")
+    with partial.open("wb") as handle:
+        write(handle)
+    partial.replace(path)
+
+
+def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConfig) -> Outcome:
+    """Preprocess one volume into ``out_dir`` unless it is already cached with these settings.
+
+    The image is stored as float16 (``<key>_image.npy``), the mask as uint8 (``<key>_mask.npy``)
+    and the fingerprint of the settings in ``<key>_meta.json``. Every file is written under a
+    temporary name and renamed, the meta file last: a volume counts as cached only when all three
+    exist and the fingerprint matches, so neither an interrupted run nor a changed configuration
+    leaves a volume that a rerun would wrongly skip.
 
     Args:
         record: The volume to process.
@@ -304,7 +355,7 @@ def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConf
         config: Preprocessing settings.
 
     Returns:
-        ``SKIPPED`` if both cache files exist, otherwise ``PROCESSED``.
+        ``SKIPPED`` if the volume is cached with these settings, otherwise ``PROCESSED``.
 
     Raises:
         FileNotFoundError: If an input file is missing.
@@ -312,16 +363,18 @@ def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConf
     """
     image_out = out_dir / f"{record.key}_image.npy"
     mask_out = out_dir / f"{record.key}_mask.npy"
-    if image_out.exists() and mask_out.exists():
+    fingerprint = config_fingerprint(config)
+    stored = read_cache_fingerprint(out_dir, record.key)
+    if image_out.exists() and mask_out.exists() and stored == fingerprint:
         return Outcome.SKIPPED
+    if stored is not None and stored != fingerprint:
+        logger.info("%s was cached with other settings (%s), reprocessing", record.key, stored)
     image, mask = preprocess_volume(record.image_path, record.seg_path, config)
     out_dir.mkdir(parents=True, exist_ok=True)
-    # The mask is renamed last: its presence is what marks the volume as complete.
-    for path, array in ((image_out, image.astype(np.float16)), (mask_out, mask)):
-        partial = path.with_name(path.name + ".partial")
-        with partial.open("wb") as handle:
-            np.save(handle, array)
-        partial.replace(path)
+    _write_atomically(image_out, lambda f: np.save(f, image.astype(np.float16)))
+    _write_atomically(mask_out, lambda f: np.save(f, mask))
+    meta = json.dumps({"fingerprint": fingerprint}).encode()
+    _write_atomically(cache_meta_path(out_dir, record.key), lambda f: f.write(meta))
     return Outcome.PROCESSED
 
 

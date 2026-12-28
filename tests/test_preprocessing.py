@@ -16,12 +16,14 @@ from fetal_mri_spina_bifida_xai.preprocessing import (
     Record,
     brain_bbox,
     cache_key,
+    config_fingerprint,
     crop_or_pad,
     load_volume,
     normalise,
     preprocess_all,
     preprocess_to_cache,
     preprocess_volume,
+    read_cache_fingerprint,
     records_from_labels,
     reorient_ras,
     resample,
@@ -419,6 +421,7 @@ class TestPreprocessToCache:
         assert sorted(p.name for p in out_dir.iterdir()) == [
             "sub-001_image.npy",
             "sub-001_mask.npy",
+            "sub-001_meta.json",
         ]
 
     def test_the_stored_image_is_the_pipeline_output_rounded_to_float16(
@@ -460,6 +463,97 @@ class TestPreprocessToCache:
 
         assert outcome is Outcome.PROCESSED
         assert np.load(out_dir / "sub-001_image.npy").shape == (16, 16, 16)
+
+
+class TestCacheFingerprint:
+    # ------------------ staleness ----------------
+
+    @pytest.mark.parametrize(
+        ("changed", "expected_shape"),
+        [
+            pytest.param(
+                PreprocessingConfig((2.0, 2.0, 2.0), (12, 12, 12), 4.0, (0.5, 99.5)),
+                (12, 12, 12),
+                id="target-shape",
+            ),
+            pytest.param(
+                PreprocessingConfig((4.0, 4.0, 4.0), (16, 16, 16), 4.0, (0.5, 99.5)),
+                (16, 16, 16),
+                id="target-spacing",
+            ),
+            pytest.param(
+                PreprocessingConfig((2.0, 2.0, 2.0), (16, 16, 16), 8.0, (0.5, 99.5)),
+                (16, 16, 16),
+                id="margin",
+            ),
+            pytest.param(
+                PreprocessingConfig((2.0, 2.0, 2.0), (16, 16, 16), 4.0, (1.0, 99.0)),
+                (16, 16, 16),
+                id="clip-percentiles",
+            ),
+        ],
+    )
+    def test_a_cache_built_with_other_settings_is_processed_again_and_overwritten(
+        self, tmp_path: Path, changed: PreprocessingConfig, expected_shape: tuple[int, int, int]
+    ) -> None:
+        scan = write_scan(tmp_path, "sub-001")
+        out_dir = tmp_path / "processed"
+        record = Record("sub-001", scan.image, scan.seg)
+        preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
+
+        outcome = preprocess_to_cache(record, out_dir, changed)
+
+        assert outcome is Outcome.PROCESSED
+        assert np.load(out_dir / "sub-001_image.npy").shape == expected_shape
+        assert read_cache_fingerprint(out_dir, "sub-001") == config_fingerprint(changed)
+
+    def test_the_same_settings_skip_and_a_return_to_the_old_settings_reprocesses(
+        self, tmp_path: Path
+    ) -> None:
+        scan = write_scan(tmp_path, "sub-001")
+        out_dir = tmp_path / "processed"
+        record = Record("sub-001", scan.image, scan.seg)
+        other = PreprocessingConfig((2.0, 2.0, 2.0), (12, 12, 12), 4.0, (0.5, 99.5))
+        preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
+        preprocess_to_cache(record, out_dir, other)
+
+        assert preprocess_to_cache(record, out_dir, other) is Outcome.SKIPPED
+        assert preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING) is Outcome.PROCESSED
+
+    def test_a_cache_without_a_meta_file_counts_as_stale(self, tmp_path: Path) -> None:
+        scan = write_scan(tmp_path, "sub-001")
+        out_dir = tmp_path / "processed"
+        record = Record("sub-001", scan.image, scan.seg)
+        preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
+        (out_dir / "sub-001_meta.json").unlink()
+
+        assert preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING) is Outcome.PROCESSED
+
+    # ------------------ fingerprint ----------------
+
+    def test_equal_settings_give_equal_fingerprints_and_any_change_gives_another(self) -> None:
+        shifted = PreprocessingConfig((2.0, 2.0, 2.0), (16, 16, 17), 4.0, (0.5, 99.5))
+
+        assert config_fingerprint(SYNTHETIC_PREPROCESSING) == config_fingerprint(
+            PreprocessingConfig((2.0, 2.0, 2.0), (16, 16, 16), 4.0, (0.5, 99.5))
+        )
+        assert config_fingerprint(SYNTHETIC_PREPROCESSING) != config_fingerprint(shifted)
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(None, id="missing-file"),
+            pytest.param("{not json", id="corrupt-json"),
+            pytest.param("{}", id="no-fingerprint-key"),
+        ],
+    )
+    def test_a_missing_or_unreadable_meta_file_gives_no_fingerprint(
+        self, tmp_path: Path, content: str | None
+    ) -> None:
+        if content is not None:
+            (tmp_path / "k_meta.json").write_text(content)
+
+        assert read_cache_fingerprint(tmp_path, "k") is None
 
 
 class TestPreprocessAll:
