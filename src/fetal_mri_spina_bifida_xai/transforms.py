@@ -19,8 +19,13 @@ from torch.utils.data import get_worker_info
 # A dictionary transform as the dataset uses it: an item in, an item out.
 ItemTransform = Callable[[dict[str, Any]], dict[str, Any]]
 
-# Augmentation strengths from the plan: rotation up to 10 degrees, scale 0.9-1.1.
-MAX_ROTATION_RAD = math.radians(10)
+# Head pose is not aligned in the cache: the principal axes of the 62 brain masks are tilted from
+# the array axes by 17 degrees on average (90th percentile 29, maximum 43; measured on the cached
+# masks), in both reconstruction methods. The plan's 10 degrees would cover only a part of that
+# spread, so rotations go up to 30 degrees. No alignment step is applied.
+MAX_ROTATION_DEG = 30
+MAX_ROTATION_RAD = math.radians(MAX_ROTATION_DEG)
+# Scale 0.9-1.1 as in the plan.
 SCALE_RANGE = 0.1
 # The volumes are z-scored, so the intensity jitter is in units of the brain's standard deviation.
 NOISE_STD = 0.05

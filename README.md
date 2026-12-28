@@ -62,7 +62,7 @@ Jupyter or run `uv run jupyter nbconvert --to notebook --execute notebooks/01_ed
 | `pathology_detail` | raw free text from the participants table, empty if none |
 | `surgery_status` | `none` (neurotypical), `pre`, `post` or `unknown`; see the open questions |
 | `image_path`, `seg_path` | POSIX paths **relative to `paths.raw_dir`**; `labels.resolve_path(raw_dir, p)` resolves them |
-| `qc_flag` | `oblique_affine` if the voxel grid is tilted more than 1 degree, else empty |
+| `qc_flag` | `oblique_affine` if the voxel grid is tilted more than 1 degree, else empty. It describes the **scanner geometry** (the affine), not the pose of the head in the image |
 
 Read it with `pd.read_csv(path, keep_default_na=False)` so that empty text stays `""`.
 
@@ -82,7 +82,9 @@ find the brain; its tissue labels never reach the image.
 
 Item: `{"image": FloatTensor[1, 128, 128, 128], "label": LongTensor (scalar), "subject_id": str,
 "ga": float}`. `transforms.train_transforms(seed)` (small affine, left-right flip, noise, intensity
-jitter) and `transforms.eval_transforms()` are MONAI dictionary transforms on the `image` key. Shuffle
+jitter) and `transforms.eval_transforms()` are MONAI dictionary transforms on the `image` key. Rotations go
+up to 30 degrees because head pose is not aligned in the cache (principal axes of the brain masks are tilted
+17 degrees on average, up to 43, measured on the 62 masks); no alignment step is applied. Shuffle
 the training loader: the table is sorted by subject, which means by class and method in blocks.
 
 ### `data/features.csv`
