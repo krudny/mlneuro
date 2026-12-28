@@ -72,6 +72,18 @@ class TestCvAuc:
         # mial is 25 of 31 spina bifida subjects and 15 of 31 neurotypical ones: a weak signal.
         assert 0.5 < scores.mean() < 0.75
 
+    def test_a_category_seen_only_in_a_held_out_fold_is_ignored_instead_of_raising(
+        self, table_and_folds: tuple[pd.DataFrame, pd.DataFrame]
+    ) -> None:
+        table, folds = table_and_folds
+        # sub-001 is the only subject with this category, so it is unseen whenever it is held out.
+        table["group"] = table["label_name"].where(table["subject_id"] != "sub-001", "rare")
+
+        scores = cv_auc(table, folds, ["group"], categorical=["group"])
+
+        # The other 12 of the 15 folds do not contain sub-001 and still separate perfectly.
+        assert sorted(scores.tolist())[3:] == [1.0] * 12
+
     # ------------------ shape ----------------
 
     def test_there_is_one_score_per_fold_and_repeat_ordered_by_repeat(
@@ -96,6 +108,11 @@ class TestCvAuc:
 
 class TestAucTable:
     # ------------------ summary ----------------
+
+    def test_a_single_score_has_a_spread_of_zero_instead_of_nan(self) -> None:
+        table = auc_table({"only one fold": np.array([0.8])})
+
+        assert table.loc["only one fold"].tolist() == [0.8, 0.0, 0.8, 0.8]
 
     def test_it_summarises_each_experiment_with_the_sample_standard_deviation(self) -> None:
         scores = {

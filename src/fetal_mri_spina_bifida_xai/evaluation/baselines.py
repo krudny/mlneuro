@@ -5,6 +5,7 @@ a logistic regression is trained on the training part of every fold and scored o
 exactly as an image model will be.
 """
 
+import warnings
 from collections.abc import Mapping, Sequence
 
 import numpy as np
@@ -25,7 +26,10 @@ def _model(numeric: Sequence[str], categorical: Sequence[str]) -> Pipeline:
     if numeric:
         encoders.append(("numeric", StandardScaler(), list(numeric)))
     if categorical:
-        encoders.append(("categorical", OneHotEncoder(drop="if_binary"), list(categorical)))
+        # A category that appears only in a held-out fold (a rare surgery status, say) becomes all
+        # zeros instead of an error. No category is dropped: a redundant column does not matter for
+        # a regularised logistic regression.
+        encoders.append(("categorical", OneHotEncoder(handle_unknown="ignore"), list(categorical)))
     return make_pipeline(ColumnTransformer(encoders), LogisticRegression(max_iter=1000))
 
 
@@ -59,7 +63,10 @@ def cv_auc(
         for fold in sorted(set(folds.loc[folds["repeat"] == repeat, "fold"])):
             train, held_out = get_fold(table, folds, fold=fold, repeat=repeat)
             model = _model(numeric, categorical).fit(train[list(columns)], train[label_column])
-            probability = model.predict_proba(held_out[list(columns)])[:, 1]
+            with warnings.catch_warnings():
+                # Expected, and handled by ``handle_unknown="ignore"`` above.
+                warnings.filterwarnings("ignore", message="Found unknown categories")
+                probability = model.predict_proba(held_out[list(columns)])[:, 1]
             scores.append(roc_auc_score(held_out[label_column], probability))
     return np.array(scores, dtype=np.float64)
 
@@ -72,12 +79,13 @@ def auc_table(scores: Mapping[str, npt.NDArray[np.float64]]) -> pd.DataFrame:
 
     Returns:
         One row per experiment (index ``predictors``) with the mean, the sample standard deviation
-        over folds, the minimum and the maximum.
+        over folds (0.0 if there is a single score: no spread can be estimated from one fold), the
+        minimum and the maximum.
     """
     rows = {
         name: {
             "mean AUC": float(values.mean()),
-            "std over folds": float(values.std(ddof=1)),
+            "std over folds": float(values.std(ddof=1)) if len(values) > 1 else 0.0,
             "min": float(values.min()),
             "max": float(values.max()),
         }
