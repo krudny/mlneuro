@@ -5,9 +5,9 @@ dataset), with Grad-CAM/attention maps and confounder analysis. University proje
 exploratory, not clinical.
 
 This README covers **Part 1** (data, preprocessing, folds, dataset interface). Models and
-explainability come later. Rules for contributors: [`CLAUDE.md`](CLAUDE.md). Plan:
-[`docs/PLAN_part1.md`](docs/PLAN_part1.md). What the real files look like and which decisions were
-taken: [`docs/data_notes.md`](docs/data_notes.md).
+explainability come later. Rules for contributors: [`CLAUDE.md`](CLAUDE.md). The run order is in
+"Running the pipeline" and the file formats in "Data contracts" below. What the real files look like
+and which decisions were taken: [`docs/data_notes.md`](docs/data_notes.md).
 
 ## Setup
 
