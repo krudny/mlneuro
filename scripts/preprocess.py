@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
+from fetal_mri_spina_bifida_xai.data.cache import preprocess_all, records_from_labels
 from fetal_mri_spina_bifida_xai.data.labels import read_labels
-from fetal_mri_spina_bifida_xai.data.preprocessing import preprocess_all, records_from_labels
 
 
 def main() -> int:

@@ -14,12 +14,8 @@ from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
 from fetal_mri_spina_bifida_xai.data.dataset import FetalMRIDataset, Item, get_fold
 from fetal_mri_spina_bifida_xai.data.splits import make_folds
 
-from ..conftest import (
-    CACHE_SHAPE,
-    SYNTHETIC_PREPROCESSING,
-    make_labels_table,
-    write_cache,
-)
+from ..conftest import SYNTHETIC_PREPROCESSING, make_labels_table
+from .conftest import CACHE_SHAPE, write_cache
 
 
 class TestFetalMRIDataset:

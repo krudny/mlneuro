@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
+from fetal_mri_spina_bifida_xai.data.cache import cache_key
 from fetal_mri_spina_bifida_xai.data.labels import read_labels
-from fetal_mri_spina_bifida_xai.data.preprocessing import cache_key
 from fetal_mri_spina_bifida_xai.viz import save_qc_montage
 
 
