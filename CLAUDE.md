@@ -26,11 +26,11 @@ uv run pytest                             # whole suite
 uv run pytest -m "not slow and not real_data"        # what the pre-push hook runs
 uv run pytest tests/test_splits.py::TestMakeFolds -v # one class
 uv run pytest --cov                       # branch coverage of src/
-uv run ruff check src tests scripts
-uv run ruff format src tests scripts
-uv run pyright                            # include: src, tests, scripts
+uv run ruff check src tests
+uv run ruff format src tests
+uv run pyright                            # include: src, tests
 uv run pre-commit run --all-files         # every hook, as on commit
-uv run python scripts/prepare_labels.py   # the pipeline order is in README.md, "Running the pipeline"
+uv run fmri all                           # the whole pipeline; one step: `uv run fmri --help` (README.md, "Running the pipeline")
 ```
 
 `pre-commit` has `fail_fast: true`: the first failing hook stops the run. Adding a dependency:
@@ -55,17 +55,23 @@ uv run python scripts/prepare_labels.py   # the pipeline order is in README.md, 
 ```
 src/fetal_mri_spina_bifida_xai/
   config.py         load configs/default.yaml into a frozen dataclass
-  labels.py         labels table from the raw archive + participants.tsv
-  preprocessing.py  load, reorient, crop, resample, normalise, cache
-  splits.py         StratifiedGroupKFold by subject, fold validation
-  features.py       tissue volumes from the segmentation
-  dataset.py        torch Dataset over labels.csv and the processed cache
-  transforms.py     MONAI train / eval transform factories
-  viz.py            slice montages and overlays (shared with the explainability work)
-scripts/            thin command-line entry points; logic lives in the package
+  cli.py            the `fmri` command: one subcommand per pipeline step (`python -m` works too)
+  viz.py            slice montages and plots (shared with the explainability work)
+  data/
+    metadata.py     participants table, sidecars, overrides, closed value sets, surgery_status
+    labels.py       labels table from the raw archive; read_labels, resolve_path
+    preprocessing.py  pure array operations: reorient, crop, resample, normalise
+    cache.py        cache paths, config fingerprint, preprocess_to_cache / preprocess_all
+    splits.py       StratifiedGroupKFold by subject, fold validation
+    features.py     tissue volumes from the segmentation
+    dataset.py      torch Dataset over labels.csv and the processed cache, get_fold
+    transforms.py   MONAI train / eval transform factories
+    tables.py       require_columns
+  evaluation/
+    baselines.py    cv_auc: repeated-CV logistic baselines on the shared folds
 notebooks/          exploration only, never the only home of logic
-tests/              mirrors src/ (see "Tests")
-docs/               plans and data notes
+tests/              mirrors src/ (tests/data, tests/evaluation, test_cli.py, ...); see "Tests"
+docs/               data notes
 configs/ data/ reports/   inputs and generated output (data/ and reports/ are git-ignored)
 ```
 
@@ -76,11 +82,11 @@ Data contracts (`labels.csv`, `folds.csv`, `features.csv`, the `Dataset` item di
 
 - Python 3.12 syntax: `X | None`, `StrEnum`, `Self`. Ruff, line length 100; rules `E W F I UP B SIM C4
   NPY D RUF` (Google docstrings). Per-file ignores in `pyproject.toml` each have a reason above them.
-- Pyright (`basic`) over `src`, `tests`, `scripts`: type all new code, test helpers and fakes included.
+- Pyright (`standard`) over `src` and `tests`: type all new code, test helpers and fakes included.
   The gate is `uv run pyright`, not the IDE's inspections; do not add casts or `# type: ignore` to
   silence a warning that only the IDE shows because a library is untyped.
 - **Docstrings: Google style on every module, class and public function**, with `Args:`, `Returns:`,
-  `Raises:`. Ruff enforces it over `src` and `scripts`.
+  `Raises:`. Ruff enforces it over `src`.
 - Comments explain a decision the code cannot state (why this crop margin, why the mask is applied),
   not what the next line does.
 - Use `numpy.random.default_rng(seed)` and `torch.Generator`; no legacy `np.random.seed`.
@@ -148,8 +154,8 @@ Layout mirrors `src/`: `tests/test_<module>.py`, with a `tests/__init__.py` so t
 - Work on a `feat/<area>` branch; the pre-commit hook `no-commit-to-branch` refuses commits to
   `main`/`master`. Never push to `main`, merge, tag or open pull requests unless asked.
 - Commit messages: `type(scope): summary`, lowercase English, imperative. Types: `feat`, `fix`, `test`,
-  `docs`, `build`, `chore`. Scopes: `data`, `preprocessing`, `splits`, `features`, `dataset`, `models`,
-  `xai`, `docs`, `build`. Example: `feat(splits): grouped stratified folds by subject`.
+  `docs`, `build`, `chore`. Scopes: `data`, `preprocessing`, `splits`, `features`, `dataset`, `cli`,
+  `evaluation`, `models`, `xai`, `docs`, `build`. Example: `feat(splits): grouped stratified folds by subject`.
 - One commit per concern, with the code and its tests together.
 - Before a change counts as done: `uv run pre-commit run --all-files` and
   `uv run pytest --cov` pass, or the failures are named in the report.
