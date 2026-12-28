@@ -262,7 +262,7 @@ absent field strength is not added. Site and scanner model therefore remain unkn
 
 ## 10. Decisions (labels phase)
 
-Agreed with the team lead; implemented in `labels.py` and `scripts/prepare_labels.py`.
+Agreed with the team lead; implemented in `data/labels.py`, `data/metadata.py` and `fmri prepare-labels`.
 
 - **Rows of `data/labels.csv`:** the 62 subjects whose `Pathology` is `Spina Bifida` or `Neurotypical` and
   that have a folder in the archive. Excluded and logged: 18 `Pathological` subjects in the archive

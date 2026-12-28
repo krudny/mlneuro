@@ -22,6 +22,9 @@ dependencies = [
     "torch>=2.15.0,<2.16",
 ]
 
+[project.scripts]
+fmri = "fetal_mri_spina_bifida_xai.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
@@ -58,7 +61,7 @@ exclude_also = [
 ]
 
 [tool.pyright]
-include = ["src", "tests", "scripts"]
+include = ["src", "tests"]
 # basic, not standard: torch, monai and SimpleITK are only partly typed, so a stricter mode would
 # report their gaps instead of our mistakes.
 typeCheckingMode = "basic"

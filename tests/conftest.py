@@ -157,6 +157,14 @@ COHORT: list[tuple[str, str, float, float, str, str, float]] = [
     ("sub-009", "Spina Bifida", 30.2, 2.0, "Testing data", "", 0.0),
     ("sub-010", "Neurotypical", 21.2, 2.0, "Testing data", "", 0.0),
 ]
+# COHORT plus three subjects, so that each (label, reconstruction) stratum has at least two subjects
+# and two-fold cross-validation is possible.
+LARGER_COHORT = [
+    *COHORT,
+    ("sub-011", "Neurotypical", 27.0, 3.0, "", "mial", 27.0),
+    ("sub-012", "Neurotypical", 31.2, 2.33, "", "irtk", 31.2),
+    ("sub-013", "Spina Bifida", 23.5, 1.33, "", "irtk", 23.5),
+]
 # The subject whose voxel grid is tilted in the synthetic archive.
 TILTED_SUBJECT = "sub-007"
 # Sidecar content of a FeTA T2w file: a trailing comma makes it invalid JSON, as in the real files.
@@ -172,7 +180,9 @@ def write_extended_table(
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def write_archive(raw_dir: Path) -> Path:
+def write_archive(
+    raw_dir: Path, cohort: list[tuple[str, str, float, float, str, str, float]] = COHORT
+) -> Path:
     """Write a synthetic archive and its extended table; return the extended table's path.
 
     Creates ``raw_dir/feta_test`` with the archive's own ``participants.tsv`` and, for every subject
@@ -180,7 +190,7 @@ def write_archive(raw_dir: Path) -> Path:
     """
     dataset = raw_dir / DATASET_NAME
     dataset.mkdir(parents=True)
-    archived = [row for row in COHORT if row[5]]
+    archived = [row for row in cohort if row[5]]
     archive_lines = ["participant_id\tPathology\tGestational age"]
     for subject, pathology, _, _, _, _, archive_ga in archived:
         group = "Neurotypical" if pathology == "Neurotypical" else "Pathological"
@@ -193,7 +203,7 @@ def write_archive(raw_dir: Path) -> Path:
         write_scan(anat, f"{subject}_rec-{recon}", tilt_deg=tilt)
         (anat / f"{subject}_rec-{recon}_T2w.json").write_text(SIDECAR_WITH_TRAILING_COMMA)
     extended = raw_dir.parent / "participants.tsv"
-    write_extended_table(extended, COHORT)
+    write_extended_table(extended, cohort)
     return extended
 
 
@@ -247,3 +257,44 @@ def make_labels_table(counts: dict[tuple[int, str], int] | None = None) -> pd.Da
                 }
             )
     return pd.DataFrame(rows)
+
+
+# ------------------ command line workspace ----------------
+
+
+@pytest.fixture
+def workspace(tmp_path: Path, write_config: Callable[[dict[str, Any]], Path]) -> Path:
+    """Write the synthetic archive and a config whose every path lies in ``tmp_path``.
+
+    Uses :data:`LARGER_COHORT`, the synthetic preprocessing settings and 2 x 2 cross-validation.
+
+    Returns:
+        The path of the config file, to pass as ``--config``.
+    """
+    write_archive(tmp_path / "raw", LARGER_COHORT)
+    overrides = tmp_path / "overrides.csv"
+    overrides.write_text("subject_id,field,value,source\n")
+    paths = {
+        "raw_dir": tmp_path / "raw",
+        "participants_tsv": tmp_path / "participants.tsv",
+        "metadata_overrides": overrides,
+        "processed_dir": tmp_path / "processed",
+        "labels_csv": tmp_path / "out" / "labels.csv",
+        "folds_csv": tmp_path / "out" / "folds.csv",
+        "features_csv": tmp_path / "out" / "features.csv",
+        "reports_dir": tmp_path / "reports",
+    }
+    return write_config(
+        {
+            **VALID_CONFIG,
+            "seed": 42,
+            "paths": {name: str(path) for name, path in paths.items()},
+            "preprocessing": {
+                "target_spacing_mm": list(SYNTHETIC_PREPROCESSING.target_spacing_mm),
+                "target_shape": list(SYNTHETIC_PREPROCESSING.target_shape),
+                "bbox_margin_mm": SYNTHETIC_PREPROCESSING.bbox_margin_mm,
+                "clip_percentiles": list(SYNTHETIC_PREPROCESSING.clip_percentiles),
+            },
+            "cv": {"n_folds": 2, "n_repeats": 2},
+        }
+    )

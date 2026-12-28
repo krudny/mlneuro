@@ -33,15 +33,20 @@ All paths come from [`configs/default.yaml`](configs/default.yaml).
 
 ## Running the pipeline
 
-In this order (each script reads the output of the previous one):
+Everything is one command, `fmri` (or `python -m fetal_mri_spina_bifida_xai`), with a subcommand per step.
+Each step reads the output of the previous one; `--config` selects another YAML file.
 
 ```bash
-uv run python scripts/prepare_labels.py        # -> data/labels.csv
-uv run python scripts/preprocess.py            # -> data/processed/*.npy   (idempotent, ~10 s)
-uv run python scripts/qc_montage.py            # -> reports/qc/*.png       (look at them!)
-uv run python scripts/make_folds.py            # -> data/folds.csv
-uv run python scripts/compute_seg_features.py  # -> data/features.csv, reports/seg_features_by_class.png
+uv run fmri prepare-labels   # -> data/labels.csv
+uv run fmri preprocess       # -> data/processed/*.npy   (idempotent, ~10 s)
+uv run fmri qc               # -> reports/qc/*.png       (look at them!)
+uv run fmri folds            # -> data/folds.csv
+uv run fmri features         # -> data/features.csv, reports/seg_features_by_class.png
+uv run fmri all              # the five steps above, in this order; stops at the first failure
 ```
+
+The exit code is 0 on success and 1 if an input is missing or invalid (the reason is printed to
+stderr, for example the name of a missing image).
 
 The EDA is [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) (committed without outputs; open it in
 Jupyter or run `uv run jupyter nbconvert --to notebook --execute notebooks/01_eda.ipynb --output-dir reports`).
