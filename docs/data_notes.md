@@ -16,12 +16,13 @@ from the project PDF. Code must be written against this document, not against as
    31 archive `Neurotypical` are `Neurotypical`; the 49 archive `Pathological` are 31 `Spina Bifida` + 18
    `Pathological`.
 3. **Discrepancy: gestational age of sub-006** is 24.9 in the archive file and 26.9 in
-   `data/participants.tsv`. All other 79 agree. Default: use `data/participants.tsv`, keep the conflict
+   `data/participants.tsv`. All other 79 agree. Default: use `data/participants.tsv`, keep the conflic
    on record here (nothing is silently chosen).
 4. **Surgery status is partly available**, contrary to the first assumption: the unnamed fifth column of
    `data/participants.tsv` has `SB postop` / `SB preop` remarks for 5 of the 31 spina bifida subjects
    (section 6). For the other 26 it is genuinely unknown. Site is not available anywhere.
-5. **Strong confounders:** gestational age, reconstruction method (25 of 31 spina bifida are `mial`),
+5. **Voxel-grid tilt** (up to 32 degrees) occurs in `rec-mial` volumes only (section 2).
+6. **Strong confounders:** gestational age, reconstruction method (25 of 31 spina bifida are `mial`),
    and reconstruction quality rating (section 4).
 
 ## 1. What is on disk
@@ -30,7 +31,7 @@ from the project PDF. Code must be written against this document, not against as
 data/
   feta_2.4-<timestamp>-1-001.zip   the downloaded archive (not used)
   participants.tsv                 90 rows, the extended table (see section 3)
-  raw/feta_2.4/                    FeTA 2.4, BIDS layout
+  raw/feta_2.4/                    FeTA 2.4, BIDS layou
     participants.tsv               80 rows: participant_id, Pathology, Gestational age
     participants.json              column legend
     dseg.tsv                       label index -> name (section 5)
@@ -76,12 +77,17 @@ Consequences:
 - Absolute intensities are not comparable across reconstructions (different scales and dtypes). The
   z-score inside the brain mask removes the scale, but any residual intensity texture that still differs
   by method is a possible shortcut for the classifier (see section 4).
-- **sub-011 has an oblique affine** (rotation of roughly 30 degrees in the voxel grid; image and
-  segmentation affines agree). `nibabel.as_closest_canonical` only flips and swaps axes, so this volume is
-  reoriented to the nearest axis-aligned orientation but stays tilted, and its brain bounding box is
-  inflated by the tilt. Whether to deoblique (resample onto an axis-aligned grid) is an open question for
-  the team lead; it concerns this single subject.
-- Brain bounding box (segmentation > 0, after reorientation to RAS), in mm over all 80 subjects: largest
+- **Every `rec-mial` volume has a tilted voxel grid; no `rec-irtk` volume has.** Measured as the angle
+  between each voxel axis and its nearest anatomical axis (largest of the three axes), over the 62
+  subjects in `labels.csv`: irtk 0 degrees for all 22; mial between 0.27 and 32.4 degrees, median 6.4,
+  upper quartile 15.6 (largest: sub-011 32.4, sub-032 28.0, sub-025 27.3, sub-018 22.6). At the 1 degree
+  tolerance of `qc_flag` this flags 37 of the 62 subjects, all mial. (An earlier note here said only
+  sub-011 was oblique; that was wrong, it is merely the most tilted.) `nibabel.as_closest_canonical` only
+  flips and swaps axes, so these volumes are reoriented but stay tilted, i.e. the head is rotated by up to
+  about 30 degrees inside the array. Since mial is 25/31 of the spina bifida class, tilt is one more
+  channel that correlates with the label. Deobliquing (resampling onto a world-aligned grid) would remove
+  it; it is not done yet (open question 7).
+- Brain bounding box (segmentation > 0, after reorientation to RAS), in mm over all 80 subjects: larges
   extent per RAS axis (x, y, z) = 96, 120, 95.5; mean 70.3, 83.5, 69.9; smallest 38.4, 48.8, 44.7. With the
   provisional target of 1 mm and 128^3 voxels the brain fits in every subject: a dry run of
   `preprocess_volume` on all 80 pairs gave no failure and shape (128, 128, 128) with mean 0 / std 1
@@ -228,7 +234,8 @@ two-class task.
 6. **Reconstruction method as confounder** (section 4): 25/31 spina bifida are mial, 16/31 neurotypical
    are irtk. Consider reporting results per method and an experiment that tests whether the model can
    separate mial from irtk.
-7. **sub-011 oblique affine**: deoblique or accept (section 2).
+7. **Tilted mial grids** (section 2): 37 of 62 subjects, up to 32 degrees. Deoblique all of them, or keep
+   and test the effect (e.g. with and without the most tilted subjects).
 8. **Target spacing and shape.** The provisional 1 mm / 128^3 keeps every brain whole (largest brain
    extent 120 mm along one axis). Finer spacing would not fit in 128 voxels for the largest subjects.
    Native spacing is 0.43-0.70 mm. To be confirmed by the team.
@@ -237,3 +244,48 @@ two-class task.
    are not in the repository and the `itk` dependency was not added. Possibly meant for interpolating
    label maps along a slice axis (the original FeTA segmentations were drawn per slice). To be clarified
    before any use; in any case a label map is never resampled linearly.
+
+## 9. Sidecar JSON files and scanner
+
+Every `*_T2w.json` has exactly four keys: `Modality` (MR), `Manufacturer`, `BodyPartExamined`
+(FETAL_BRAIN) and `Resolution` (a text such as `0.5x0.5x0.5 mm^3`). There is no field strength, no
+site, no sequence parameter. All 80 sidecars are invalid JSON (a trailing comma after the last entry);
+`read_sidecar` strips it in memory and the files are never changed. `prepare_labels.py` reports 62
+repaired of the 62 it reads.
+
+| `Manufacturer` | neurotypical | spina bifida |
+|---|---|---|
+| GE | 31 | 31 |
+
+The manufacturer is constant, so it carries no information; the column stays in `labels.csv` and the
+absent field strength is not added. Site and scanner model therefore remain unknown.
+
+## 10. Decisions (labels phase)
+
+Agreed with the team lead; implemented in `labels.py` and `scripts/prepare_labels.py`.
+
+- **Rows of `data/labels.csv`:** the 62 subjects whose `Pathology` is `Spina Bifida` or `Neurotypical` and
+  that have a folder in the archive. Excluded and logged: 18 `Pathological` subjects in the archive
+  (sub-042, 043, 047, 048, 049, 050, 052, 054, 055, 056, 063, 065, 066, 067, 069, 070, 073, 074) and the
+  10 listed subjects without a folder (sub-081..090). A subject with a folder but a missing image or
+  segmentation is an error, never a silent drop.
+- **Columns, in order:** `subject_id, label (0 neurotypical / 1 spina bifida), label_name,
+  gestational_age_weeks, ga_conflict, srr_quality, recon_method, manufacturer, pathology_detail,
+  surgery_status, image_path, seg_path, qc_flag`.
+- **Source of truth:** `data/participants.tsv` for label, GA, SRR quality and free text, read by column
+  name (the unnamed trailing column is the free text, `pathology_detail`; empty cells are written as
+  empty strings and read back as NaN by `pandas.read_csv`, so use `fillna("")`).
+- **`ga_conflict`:** True when the archive's own table gives another GA than the extended table; computed,
+  not hard-coded. Only sub-006 (extended table 26.9 kept, archive 24.9).
+- **`surgery_status`:** neurotypical `none`; free text starting `SB postop` `post` (sub-064, 075, 077,
+  080); starting `SB preop` `pre` (sub-078); every other spina bifida subject `unknown`, including the
+  bare `SB` of sub-071. Nothing else is inferred.
+- **`recon_method`:** `mial` or `irtk`, read from the file name.
+- **`image_path`, `seg_path`:** POSIX paths relative to `paths.raw_dir`
+  (`feta_2.4/sub-001/anat/sub-001_rec-mial_T2w.nii.gz`); `labels.resolve_path(raw_dir, relative)` turns
+  them into a path on any machine, and `preprocessing.records_from_labels` uses it.
+- **`qc_flag`:** `oblique_affine` when a voxel axis is tilted more than 1 degree from the neares
+  anatomical axis, detected from the affine. At that tolerance it flags 37 subjects, see section 2:
+  the flag does not single out outliers, it marks the mial reconstructions. Nobody is dropped for it.
+- **Preprocessing defaults:** 1.0 mm spacing, 128^3 voxels (largest brain extent 120 mm).
+- **Cache:** `<image file name without .nii.gz>_image.npy` (masked, z-scored, float16) and `_mask.npy`.
