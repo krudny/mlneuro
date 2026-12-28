@@ -124,6 +124,19 @@ ROC-AUC of about 0.73, SRR quality 0.83 and reconstruction method 0.66; the vent
 reaches 0.89 (`notebooks/01_eda.ipynb`). A CNN has to beat these baselines clearly before its result
 is called anatomical.
 
+## Known limitations
+
+* **The cache still shows the shape of the manual segmentation.** Images are multiplied by the
+  ground-truth brain mask, so the silhouette of that mask (its outline and the sharp edge to a zero
+  background) is visible to a CNN and could be used as a shortcut, for example if the outline differs
+  between classes or reconstruction methods. The same dependence means a new scan **without** a manual
+  segmentation cannot be processed by this pipeline. The pipeline was deliberately not changed here.
+  Recommended ablation for teammates B and C: repeat one experiment with the image multiplied by a
+  dilated mask or a plain bounding box instead of the exact mask (the cached `_mask.npy` makes both a
+  one-liner) and compare the metrics and the Grad-CAM maps.
+* Head pose is not aligned (see the dataset section), and `qc_flag` only describes the scanner geometry.
+* 62 subjects, three strong confounders (see above): treat every number as exploratory.
+
 ## Quality gates
 
 ```bash
