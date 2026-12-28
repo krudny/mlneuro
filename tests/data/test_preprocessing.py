@@ -1,5 +1,6 @@
 """Tests for the preprocessing pipeline on synthetic NIfTI volumes."""
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -405,3 +406,41 @@ class TestPreprocessVolume:
         image, mask = preprocess_volume(scan.image, scan.seg, SYNTHETIC_PREPROCESSING)
 
         assert BACKGROUND not in image[mask == 0]
+
+
+class TestPreprocessingNumericsAreFrozen:
+    # ------------------ golden volume ----------------
+
+    # The synthetic scan of conftest.write_scan (24 x 20 x 16 voxels of 2 mm, RAS, a noisy 8 x 6 x 4
+    # blob at [8:16, 7:13, 6:10] on a flat background, noise seed 0) preprocessed with
+    # SYNTHETIC_PREPROCESSING. The expectations about the mask are worked out by hand: the blob plus
+    # a margin of 4 mm = 2 voxels is cut out as [6:18, 5:15, 4:12], resampling 2 mm -> 2 mm changes
+    # nothing, and centring 12 x 10 x 8 voxels in 16^3 pads 2, 3 and 4 voxels in front, so the blob
+    # lands at [4:12, 5:11, 6:10].
+
+    def test_the_mask_of_the_golden_volume_is_exactly_the_blob_in_its_computed_position(
+        self, tmp_path: Path
+    ) -> None:
+        scan = write_scan(tmp_path, "golden")
+
+        _, mask = preprocess_volume(scan.image, scan.seg, SYNTHETIC_PREPROCESSING)
+
+        assert int(mask.sum()) == 8 * 6 * 4
+        assert np.argwhere(mask).min(axis=0).tolist() == [4, 5, 6]
+        assert np.argwhere(mask).max(axis=0).tolist() == [11, 10, 9]
+
+    def test_the_intensities_of_the_golden_volume_have_not_changed(self, tmp_path: Path) -> None:
+        scan = write_scan(tmp_path, "golden")
+
+        image, mask = preprocess_volume(scan.image, scan.seg, SYNTHETIC_PREPROCESSING)
+
+        assert image.shape == (16, 16, 16)
+        assert image[mask > 0].mean() == pytest.approx(0.0, abs=1e-6)
+        assert image[mask > 0].std() == pytest.approx(1.0, abs=1e-6)
+        # If this fails because you changed the preprocessing numerics on purpose: bump
+        # PIPELINE_VERSION in data/cache.py (so that every existing cache is rebuilt) and update
+        # this checksum. If you did not mean to change them, you found a regression.
+        assert (
+            hashlib.sha256(image.astype(np.float16).tobytes()).hexdigest()
+            == "1f741510c50923e1efa6a8502cf19ec854aa288d5bf3041c80b6eff93d40bf0b"
+        )

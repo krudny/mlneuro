@@ -24,8 +24,11 @@ from .tables import require_columns
 
 logger = logging.getLogger(__name__)
 
-# Bump when the pipeline code changes the arrays it writes for the same settings: every cache
-# built before is then treated as stale.
+# Part of every cache fingerprint. Bump it whenever a change to the pipeline code alters the
+# arrays written for the same settings (another interpolation, clipping, normalisation, ...):
+# every cache built before is then treated as stale and rebuilt. The golden test
+# ``TestPreprocessingNumericsAreFrozen`` in tests/data/test_preprocessing.py fails when the
+# numerics change; when that is intended, bump this number and update its checksum.
 PIPELINE_VERSION = 1
 
 
