@@ -24,7 +24,7 @@ uv sync                                   # .venv from uv.lock (Python 3.12, pin
 uv run pre-commit install                 # once per clone: the commit hooks and the pre-push pytest
 uv run pytest                             # whole suite
 uv run pytest -m "not slow and not real_data"        # what the pre-push hook runs
-uv run pytest tests/test_splits.py::TestMakeFolds -v # one class
+uv run pytest tests/data/test_splits.py::TestMakeFolds -v # one class
 uv run pytest --cov                       # branch coverage of src/
 uv run ruff check src tests
 uv run ruff format src tests
