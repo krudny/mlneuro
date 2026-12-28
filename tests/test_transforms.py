@@ -1,11 +1,18 @@
 """Tests for the augmentation and evaluation transform factories."""
 
+import pickle
+from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 import torch
+from torch.utils.data import DataLoader
 
+from fetal_mri_spina_bifida_xai.dataset import FetalMRIDataset
 from fetal_mri_spina_bifida_xai.transforms import eval_transforms, train_transforms
+
+from .conftest import make_labels_table, write_cache
 
 # Shape of the synthetic volumes; small so that the affine runs in milliseconds on a CPU.
 SHAPE = (1, 16, 16, 16)
@@ -35,6 +42,20 @@ class TestTrainTransforms:
         second = train_transforms(seed=8)(_item())
 
         assert not torch.equal(first["image"], second["image"])
+
+    def test_repeated_calls_for_the_same_subject_draw_new_augmentations(self) -> None:
+        pipeline = train_transforms(seed=7)
+
+        first = pipeline(_item())
+        second = pipeline(_item())
+
+        assert not torch.equal(first["image"], second["image"])
+
+    def test_a_pickled_copy_gives_the_same_output_as_the_original(self) -> None:
+        pipeline = train_transforms(seed=7)
+        copy = pickle.loads(pickle.dumps(pipeline))
+
+        assert torch.equal(pipeline(_item())["image"], copy(_item())["image"])
 
     # ------------------ output ----------------
 
@@ -76,3 +97,44 @@ def test_a_train_transform_is_reusable_for_many_items(seed: int) -> None:
     shapes = [tuple(pipeline(_item(i))["image"].shape) for i in range(3)]
 
     assert shapes == [SHAPE] * 3
+
+
+@pytest.mark.slow  # starts worker processes, a few seconds each
+class TestTrainTransformsInWorkers:
+    # ------------------ DataLoader with worker processes ----------------
+
+    @staticmethod
+    def _outputs(tmp_path: Path, seed: int, generator_seed: int) -> list[torch.Tensor]:
+        """Run one epoch over four copies of the same subject with two worker processes."""
+        labels = make_labels_table({(0, "mial"): 1})
+        write_cache(tmp_path, labels)
+        dataset = FetalMRIDataset(
+            pd.concat([labels] * 4, ignore_index=True), tmp_path, transform=train_transforms(seed)
+        )
+        loader = DataLoader(
+            dataset,
+            batch_size=1,
+            num_workers=2,
+            generator=torch.Generator().manual_seed(generator_seed),
+        )
+        return [batch["image"] for batch in loader]
+
+    def test_the_same_image_at_two_positions_is_not_augmented_identically(
+        self, tmp_path: Path
+    ) -> None:
+        outputs = self._outputs(tmp_path, seed=7, generator_seed=1)
+
+        # Positions 0 and 1 are handled by different workers.
+        assert not torch.equal(outputs[0], outputs[1])
+
+    def test_two_runs_with_the_same_seeds_give_identical_outputs(self, tmp_path: Path) -> None:
+        first = self._outputs(tmp_path / "a", seed=7, generator_seed=1)
+        second = self._outputs(tmp_path / "b", seed=7, generator_seed=1)
+
+        assert all(torch.equal(a, b) for a, b in zip(first, second, strict=True))
+
+    def test_another_loader_seed_gives_other_augmentations(self, tmp_path: Path) -> None:
+        first = self._outputs(tmp_path / "a", seed=7, generator_seed=1)
+        second = self._outputs(tmp_path / "b", seed=7, generator_seed=2)
+
+        assert not torch.equal(first[0], second[0])
