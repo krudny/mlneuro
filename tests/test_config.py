@@ -119,6 +119,13 @@ class TestLoadConfig:
             ),
             pytest.param(
                 "preprocessing",
+                "target_shape",
+                [64, 64],
+                "'target_shape' must be a list of 3 numbers",
+                id="shape-with-two-values",
+            ),
+            pytest.param(
+                "preprocessing",
                 "clip_percentiles",
                 [99.5],
                 "'clip_percentiles' must be a list of 2 numbers",
