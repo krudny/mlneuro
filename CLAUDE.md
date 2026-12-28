@@ -62,9 +62,9 @@ src/fetal_mri_spina_bifida_xai/
     labels.py       labels table from the raw archive; read_labels, resolve_path
     preprocessing.py  pure array operations: reorient, crop, resample, normalise
     cache.py        cache paths, config fingerprint, preprocess_to_cache / preprocess_all
-    splits.py       StratifiedGroupKFold by subject, fold validation
+    splits.py       StratifiedGroupKFold by subject, fold validation, get_fold
     features.py     tissue volumes from the segmentation
-    dataset.py      torch Dataset over labels.csv and the processed cache, get_fold
+    dataset.py      torch Dataset over labels.csv and the processed cache (needs the preprocessing settings)
     transforms.py   MONAI train / eval transform factories
     tables.py       require_columns
   evaluation/
