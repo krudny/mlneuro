@@ -250,7 +250,7 @@ two-class task.
 Every `*_T2w.json` has exactly four keys: `Modality` (MR), `Manufacturer`, `BodyPartExamined`
 (FETAL_BRAIN) and `Resolution` (a text such as `0.5x0.5x0.5 mm^3`). There is no field strength, no
 site, no sequence parameter. All 80 sidecars are invalid JSON (a trailing comma after the last entry);
-`read_sidecar` strips it in memory and the files are never changed. `prepare_labels.py` reports 62
+`read_sidecar` strips it in memory and the files are never changed. `fmri prepare-labels` reports 62
 repaired of the 62 it reads.
 
 | `Manufacturer` | neurotypical | spina bifida |
@@ -282,8 +282,8 @@ Agreed with the team lead; implemented in `data/labels.py`, `data/metadata.py` a
   bare `SB` of sub-071. Nothing else is inferred.
 - **`recon_method`:** `mial` or `irtk`, read from the file name.
 - **`image_path`, `seg_path`:** POSIX paths relative to `paths.raw_dir`
-  (`feta_2.4/sub-001/anat/sub-001_rec-mial_T2w.nii.gz`); `labels.resolve_path(raw_dir, relative)` turns
-  them into a path on any machine, and `preprocessing.records_from_labels` uses it.
+  (`feta_2.4/sub-001/anat/sub-001_rec-mial_T2w.nii.gz`); `data.labels.resolve_path(raw_dir, relative)`
+  turns them into a path on any machine, and `data.cache.records_from_labels` uses it.
 - **`qc_flag`:** `oblique_affine` when a voxel axis is tilted more than 1 degree from the neares
   anatomical axis, detected from the affine. At that tolerance it flags 37 subjects, see section 2:
   the flag does not single out outliers, it marks the mial reconstructions. Nobody is dropped for it.
@@ -291,7 +291,7 @@ Agreed with the team lead; implemented in `data/labels.py`, `data/metadata.py` a
 - **Cache:** `<image file name without .nii.gz>_image.npy` (masked, z-scored, float16) and `_mask.npy`.
 - **Folds:** 5 folds x 3 repeats, seed 42 + repeat, `StratifiedGroupKFold` grouped by subject and
   stratified by `label` x `recon_method` (four strata of 15, 16, 25 and 6 subjects). Folds are not
-  stratified by age: with 12-13 subjects per fold the fold mean ages vary, `make_folds.py` flags a fold
+  stratified by age: with 12-13 subjects per fold the fold mean ages vary, `fmri folds` flags a fold
   whose mean age is more than one week from the overall mean.
 - **Dataset:** the cache holds the masked, z-scored image only, so the Dataset serves that and there is no
   `input_mode`.

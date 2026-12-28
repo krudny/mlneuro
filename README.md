@@ -66,17 +66,17 @@ Jupyter or run `uv run jupyter nbconvert --to notebook --execute notebooks/01_ed
 | `manufacturer` | from the sidecar JSON (GE for everyone, so uninformative) |
 | `pathology_detail` | raw free text from the participants table, empty if none |
 | `surgery_status` | `none` (neurotypical), `pre`, `post` or `unknown`; see the open questions |
-| `image_path`, `seg_path` | POSIX paths **relative to `paths.raw_dir`**; `labels.resolve_path(raw_dir, p)` resolves them |
+| `image_path`, `seg_path` | POSIX paths **relative to `paths.raw_dir`**; `data.labels.resolve_path(raw_dir, p)` resolves them |
 | `qc_flag` | `oblique_affine` if the voxel grid is tilted more than 1 degree, else empty. It describes the **scanner geometry** (the affine), not the pose of the head in the image |
 
-Read it with `labels.read_labels(path)`: empty text cells stay `""` (never NaN) and `label`,
+Read it with `data.labels.read_labels(path)`: empty text cells stay `""` (never NaN) and `label`,
 `gestational_age_weeks`, `srr_quality` and `ga_conflict` get their numeric and boolean types.
 
 ### `data/folds.csv`: `subject_id, repeat, fold`
 
 5 folds x 3 repeats, seed 42 (+ repeat). Grouped by subject and stratified by the **combination of
 `label` and `recon_method`** (four strata: only 6 spina bifida subjects are irtk), so every fold sees
-all four. `dataset.get_fold(labels, folds, fold, repeat)` returns `(train_df, val_df)`.
+all four. `data.dataset.get_fold(labels, folds, fold, repeat)` returns `(train_df, val_df)`.
 
 ### `data/processed/`
 
@@ -84,13 +84,14 @@ all four. `dataset.get_fold(labels, folds, fold, repeat)` returns `(train_df, va
 z-scored inside the brain, background 0) and `_mask.npy` (uint8). The segmentation is used only to
 find the brain; its tissue labels never reach the image.
 
-### `FetalMRIDataset(labels_df, processed_dir, transform=None)`
+### `FetalMRIDataset(labels_df, processed_dir, transform=None, *, preprocessing=None)`
 
 Item: `{"image": FloatTensor[1, 128, 128, 128], "label": LongTensor (scalar), "subject_id": str,
-"ga": float}`. `transforms.train_transforms(seed)` (small affine, left-right flip, noise, intensity
-jitter) and `transforms.eval_transforms()` are MONAI dictionary transforms on the `image` key. Rotations go
+"ga": float}`. `data.transforms.train_transforms(seed)` (small affine, left-right flip, noise, intensity
+jitter) and `data.transforms.eval_transforms()` are MONAI dictionary transforms on the `image` key. Rotations go
 up to 30 degrees because head pose is not aligned in the cache (principal axes of the brain masks are tilted
-17 degrees on average, up to 43, measured on the 62 masks); no alignment step is applied. Shuffle
+17 degrees on average, up to 43, measured on the 62 masks); no alignment step is applied. Pass `preprocessing=config.preprocessing` to check that the cache was built with the configured
+settings (a stale cache raises instead of reaching the model). Shuffle
 the training loader: the table is sorted by subject, which means by class and method in blocks.
 
 ### `data/features.csv`
@@ -102,7 +103,7 @@ of `dseg.tsv`), `total_mm3` (all labelled voxels, extra-axial CSF included) and 
 
 [`configs/metadata_overrides.csv`](configs/metadata_overrides.csv) (columns `subject_id,field,value,source`)
 is how an answer to an open question is applied without touching code: add a line, rerun
-`prepare_labels.py`. Allowed fields: `gestational_age_weeks`, `surgery_status` (`none|pre|post|unknown`),
+`fmri prepare-labels`. Allowed fields: `gestational_age_weeks`, `surgery_status` (`none|pre|post|unknown`),
 `manufacturer`. An unknown field, subject or invalid value is an error. Example for sub-006:
 
 ```
@@ -127,7 +128,8 @@ sub-006,gestational_age_weeks,24.9,confirmed by the clinic
 Neurotypical subjects are older (mean 28.8 vs 26.0 weeks), spina bifida reconstructions are rated
 worse (SRR 1.9 vs 2.7) and 25 of 31 are `mial`. Alone, in the folds above, gestational age reaches an
 ROC-AUC of about 0.73, SRR quality 0.83 and reconstruction method 0.66; the ventricle/cerebellum ratio
-reaches 0.89 (`notebooks/01_eda.ipynb`). A CNN has to beat these baselines clearly before its result
+reaches 0.89 (`notebooks/01_eda.ipynb`, computed with `evaluation.baselines.cv_auc`, which is also the
+function to score any other small model under the same folds). A CNN has to beat these baselines clearly before its result
 is called anatomical.
 
 ## Known limitations
@@ -142,6 +144,23 @@ is called anatomical.
   one-liner) and compare the metrics and the Grad-CAM maps.
 * Head pose is not aligned (see the dataset section), and `qc_flag` only describes the scanner geometry.
 * 62 subjects, three strong confounders (see above): treat every number as exploratory.
+
+## Repository layout
+
+```
+src/fetal_mri_spina_bifida_xai/
+  config.py cli.py viz.py     configuration, the `fmri` command, figures
+  data/                       Part 1
+    metadata.py               participants table, sidecars, overrides, surgery status, reconstruction method
+    labels.py                 build_labels / read_labels (labels.csv)
+    preprocessing.py          array operations and preprocess_volume
+    cache.py                  cache file names, fingerprint, batch preprocessing
+    splits.py features.py     folds and tissue volumes
+    dataset.py transforms.py  FetalMRIDataset, get_fold, MONAI transforms
+  evaluation/baselines.py     cv_auc: confounder and feature baselines under the repeated folds
+tests/                        mirrors src/ (tests/data, tests/evaluation); synthetic data only
+configs/ docs/ notebooks/     config and overrides, data notes, EDA notebook
+```
 
 ## Quality gates
 
