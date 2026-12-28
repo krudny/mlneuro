@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
-from fetal_mri_spina_bifida_xai.data.cache import cache_key
+from fetal_mri_spina_bifida_xai.data.cache import cache_paths
 from fetal_mri_spina_bifida_xai.data.labels import read_labels
 from fetal_mri_spina_bifida_xai.viz import save_qc_montage
 
@@ -27,9 +27,9 @@ def main() -> None:
         chosen = group.iloc[np.sort(rng.choice(len(group), min(args.per_class, len(group)), False))]
         items = []
         for row in chosen.itertuples():
-            key = cache_key(Path(str(row.image_path)))
-            image = np.load(config.paths.processed_dir / f"{key}_image.npy").astype(np.float32)
-            mask = np.load(config.paths.processed_dir / f"{key}_mask.npy")
+            cached = cache_paths(config.paths.processed_dir, str(row.image_path))
+            image = np.load(cached.image).astype(np.float32)
+            mask = np.load(cached.mask)
             title = f"{row.subject_id} {row.recon_method} GA {row.gestational_age_weeks}"
             items.append((title, image, mask))
         save_qc_montage(items, config.paths.reports_dir / "qc" / f"{name}.png")

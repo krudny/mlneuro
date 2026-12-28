@@ -3,26 +3,35 @@
 import re
 from pathlib import Path
 
-import nibabel as nib
 import numpy as np
 import pandas as pd
 import pytest
-from numpy.testing import assert_allclose, assert_array_equal
+from numpy.testing import assert_array_equal
 
 from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
-from fetal_mri_spina_bifida_xai.data.cache import BatchReport, Outcome, Record, cache_key, config_fingerprint, preprocess_all, preprocess_to_cache, read_cache_fingerprint, records_from_labels
-from fetal_mri_spina_bifida_xai.data.preprocessing import brain_bbox, crop_or_pad, load_volume, normalise, preprocess_volume, reorient_ras, resample
+from fetal_mri_spina_bifida_xai.data.cache import (
+    BatchReport,
+    CachePaths,
+    Outcome,
+    Record,
+    cache_paths,
+    config_fingerprint,
+    preprocess_all,
+    preprocess_to_cache,
+    read_cache_fingerprint,
+    records_from_labels,
+)
+from fetal_mri_spina_bifida_xai.data.preprocessing import (
+    preprocess_volume,
+)
 
 from ..conftest import (
-    BACKGROUND,
-    BLOB_SLICES,
     SYNTHETIC_PREPROCESSING,
-    SYNTHETIC_SHAPE,
     write_scan,
 )
 
 
-class TestCacheKey:
+class TestCachePaths:
     # ------------------ names ----------------
 
     @pytest.mark.parametrize(
@@ -30,13 +39,23 @@ class TestCacheKey:
         [
             pytest.param("sub-001_rec-mial_T2w.nii.gz", "sub-001_rec-mial_T2w", id="gzipped"),
             pytest.param("sub-001_T2w.nii", "sub-001_T2w", id="plain-nifti"),
-            pytest.param("scan.mgz", "scan", id="other-suffix-falls-back-to-stem"),
+            pytest.param("scan.mgz", "scan.mgz", id="other-suffix-is-kept"),
         ],
     )
     def test_the_key_is_the_file_name_without_its_nifti_suffix(
         self, file_name: str, expected: str
     ) -> None:
-        assert cache_key(Path("some/dir") / file_name) == expected
+        assert cache_paths(Path("some/dir"), Path("raw") / file_name).key == expected
+
+    def test_the_three_files_are_named_after_the_key_in_the_cache_folder(self) -> None:
+        paths = cache_paths(Path("cache"), "feta/sub-001/anat/sub-001_rec-mial_T2w.nii.gz")
+
+        assert paths == CachePaths(
+            key="sub-001_rec-mial_T2w",
+            image=Path("cache/sub-001_rec-mial_T2w_image.npy"),
+            mask=Path("cache/sub-001_rec-mial_T2w_mask.npy"),
+            meta=Path("cache/sub-001_rec-mial_T2w_meta.json"),
+        )
 
 
 class TestPreprocessToCache:
@@ -47,18 +66,18 @@ class TestPreprocessToCache:
         out_dir = tmp_path / "processed"
 
         outcome = preprocess_to_cache(
-            Record("sub-001", scan.image, scan.seg), out_dir, SYNTHETIC_PREPROCESSING
+            Record(scan.image, scan.seg), out_dir, SYNTHETIC_PREPROCESSING
         )
 
-        image = np.load(out_dir / "sub-001_image.npy")
-        mask = np.load(out_dir / "sub-001_mask.npy")
+        image = np.load(out_dir / "sub-001_T2w_image.npy")
+        mask = np.load(out_dir / "sub-001_T2w_mask.npy")
         assert outcome is Outcome.PROCESSED
         assert (image.shape, image.dtype) == ((16, 16, 16), np.float16)
         assert (mask.shape, mask.dtype) == ((16, 16, 16), np.uint8)
         assert sorted(p.name for p in out_dir.iterdir()) == [
-            "sub-001_image.npy",
-            "sub-001_mask.npy",
-            "sub-001_meta.json",
+            "sub-001_T2w_image.npy",
+            "sub-001_T2w_mask.npy",
+            "sub-001_T2w_meta.json",
         ]
 
     def test_the_stored_image_is_the_pipeline_output_rounded_to_float16(
@@ -67,19 +86,17 @@ class TestPreprocessToCache:
         scan = write_scan(tmp_path, "sub-001")
         out_dir = tmp_path / "processed"
 
-        preprocess_to_cache(
-            Record("sub-001", scan.image, scan.seg), out_dir, SYNTHETIC_PREPROCESSING
-        )
+        preprocess_to_cache(Record(scan.image, scan.seg), out_dir, SYNTHETIC_PREPROCESSING)
 
         expected, _ = preprocess_volume(scan.image, scan.seg, SYNTHETIC_PREPROCESSING)
-        assert_array_equal(np.load(out_dir / "sub-001_image.npy"), expected.astype(np.float16))
+        assert_array_equal(np.load(out_dir / "sub-001_T2w_image.npy"), expected.astype(np.float16))
 
     # ------------------ idempotence ----------------
 
     def test_a_second_run_skips_the_volume_and_changes_no_byte(self, tmp_path: Path) -> None:
         scan = write_scan(tmp_path, "sub-001")
         out_dir = tmp_path / "processed"
-        record = Record("sub-001", scan.image, scan.seg)
+        record = Record(scan.image, scan.seg)
         preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
         before = {p.name: p.read_bytes() for p in out_dir.iterdir()}
 
@@ -92,14 +109,14 @@ class TestPreprocessToCache:
         scan = write_scan(tmp_path, "sub-001")
         out_dir = tmp_path / "processed"
         out_dir.mkdir()
-        (out_dir / "sub-001_image.npy").write_bytes(b"left over from an interrupted run")
+        (out_dir / "sub-001_T2w_image.npy").write_bytes(b"left over from an interrupted run")
 
         outcome = preprocess_to_cache(
-            Record("sub-001", scan.image, scan.seg), out_dir, SYNTHETIC_PREPROCESSING
+            Record(scan.image, scan.seg), out_dir, SYNTHETIC_PREPROCESSING
         )
 
         assert outcome is Outcome.PROCESSED
-        assert np.load(out_dir / "sub-001_image.npy").shape == (16, 16, 16)
+        assert np.load(out_dir / "sub-001_T2w_image.npy").shape == (16, 16, 16)
 
 
 class TestCacheFingerprint:
@@ -135,21 +152,23 @@ class TestCacheFingerprint:
     ) -> None:
         scan = write_scan(tmp_path, "sub-001")
         out_dir = tmp_path / "processed"
-        record = Record("sub-001", scan.image, scan.seg)
+        record = Record(scan.image, scan.seg)
         preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
 
         outcome = preprocess_to_cache(record, out_dir, changed)
 
         assert outcome is Outcome.PROCESSED
-        assert np.load(out_dir / "sub-001_image.npy").shape == expected_shape
-        assert read_cache_fingerprint(out_dir, "sub-001") == config_fingerprint(changed)
+        assert np.load(out_dir / "sub-001_T2w_image.npy").shape == expected_shape
+        assert read_cache_fingerprint(cache_paths(out_dir, scan.image)) == config_fingerprint(
+            changed
+        )
 
     def test_the_same_settings_skip_and_a_return_to_the_old_settings_reprocesses(
         self, tmp_path: Path
     ) -> None:
         scan = write_scan(tmp_path, "sub-001")
         out_dir = tmp_path / "processed"
-        record = Record("sub-001", scan.image, scan.seg)
+        record = Record(scan.image, scan.seg)
         other = PreprocessingConfig((2.0, 2.0, 2.0), (12, 12, 12), 4.0, (0.5, 99.5))
         preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
         preprocess_to_cache(record, out_dir, other)
@@ -160,9 +179,9 @@ class TestCacheFingerprint:
     def test_a_cache_without_a_meta_file_counts_as_stale(self, tmp_path: Path) -> None:
         scan = write_scan(tmp_path, "sub-001")
         out_dir = tmp_path / "processed"
-        record = Record("sub-001", scan.image, scan.seg)
+        record = Record(scan.image, scan.seg)
         preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
-        (out_dir / "sub-001_meta.json").unlink()
+        (out_dir / "sub-001_T2w_meta.json").unlink()
 
         assert preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING) is Outcome.PROCESSED
 
@@ -177,7 +196,7 @@ class TestCacheFingerprint:
         assert config_fingerprint(SYNTHETIC_PREPROCESSING) != config_fingerprint(shifted)
 
     def test_a_missing_meta_file_gives_no_fingerprint(self, tmp_path: Path) -> None:
-        assert read_cache_fingerprint(tmp_path, "k") is None
+        assert read_cache_fingerprint(cache_paths(tmp_path, "k.nii.gz")) is None
 
     @pytest.mark.parametrize(
         "content",
@@ -191,7 +210,7 @@ class TestCacheFingerprint:
     ) -> None:
         (tmp_path / "k_meta.json").write_text(content)
 
-        assert read_cache_fingerprint(tmp_path, "k") is None
+        assert read_cache_fingerprint(cache_paths(tmp_path, "k.nii.gz")) is None
 
 
 class TestPreprocessAll:
@@ -202,41 +221,41 @@ class TestPreprocessAll:
         also_good = write_scan(tmp_path, "sub-003", seed=3)
         missing = tmp_path / "sub-002_T2w.nii.gz"
         records = [
-            Record("sub-001", good.image, good.seg),
-            Record("sub-002", missing, good.seg),
-            Record("sub-003", also_good.image, also_good.seg),
+            Record(good.image, good.seg),
+            Record(missing, good.seg),
+            Record(also_good.image, also_good.seg),
         ]
 
         report = preprocess_all(records, tmp_path / "processed", SYNTHETIC_PREPROCESSING)
 
         assert report == BatchReport(
-            processed=["sub-001", "sub-003"],
+            processed=["sub-001_T2w", "sub-003_T2w"],
             skipped=[],
-            failed={"sub-002": f"Image file not found: {missing}"},
+            failed={"sub-002_T2w": f"Image file not found: {missing}"},
         )
 
     def test_a_rerun_skips_what_is_done_and_retries_only_the_failures(self, tmp_path: Path) -> None:
         good = write_scan(tmp_path, "sub-001")
         late = tmp_path / "sub-002_T2w.nii.gz"
-        records = [Record("sub-001", good.image, good.seg), Record("sub-002", late, good.seg)]
+        records = [Record(good.image, good.seg), Record(late, good.seg)]
         out_dir = tmp_path / "processed"
         preprocess_all(records, out_dir, SYNTHETIC_PREPROCESSING)
         write_scan(tmp_path, "sub-002", seed=2)  # the missing image arrives
 
         report = preprocess_all(records, out_dir, SYNTHETIC_PREPROCESSING)
 
-        assert report == BatchReport(processed=["sub-002"], skipped=["sub-001"], failed={})
+        assert report == BatchReport(processed=["sub-002_T2w"], skipped=["sub-001_T2w"], failed={})
 
     def test_a_value_error_is_also_recorded_as_a_failure(self, tmp_path: Path) -> None:
         a = write_scan(tmp_path, "a")
         b = write_scan(tmp_path, "b", shape=(30, 20, 16))
 
         report = preprocess_all(
-            [Record("a", a.image, b.seg)], tmp_path / "processed", SYNTHETIC_PREPROCESSING
+            [Record(a.image, b.seg)], tmp_path / "processed", SYNTHETIC_PREPROCESSING
         )
 
-        assert list(report.failed) == ["a"]
-        assert report.failed["a"].startswith(f"Image {a.image} has shape (24, 20, 16)")
+        assert list(report.failed) == ["a_T2w"]
+        assert report.failed["a_T2w"].startswith(f"Image {a.image} has shape (24, 20, 16)")
 
 
 class TestRecordsFromLabels:
@@ -256,7 +275,6 @@ class TestRecordsFromLabels:
 
         assert records == [
             Record(
-                key="sub-001_rec-mial_T2w",
                 image_path=tmp_path / "raw/feta/sub-001/anat/sub-001_rec-mial_T2w.nii.gz",
                 seg_path=tmp_path / "raw/feta/sub-001/anat/sub-001_rec-mial_dseg.nii.gz",
             )

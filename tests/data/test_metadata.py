@@ -1,8 +1,5 @@
 """Tests for the participants table, sidecars, overrides and the small metadata rules."""
 
-from .conftest import EXPECTED_LABELS, make_overrides
-
-
 import re
 from pathlib import Path
 
@@ -12,16 +9,22 @@ import pytest
 from pandas.testing import assert_frame_equal
 
 from fetal_mri_spina_bifida_xai.config import PROJECT_ROOT
-from fetal_mri_spina_bifida_xai.data.labels import LABEL_COLUMNS, LabelsResult, build_labels, find_dataset_dir, read_labels, resolve_path
-from fetal_mri_spina_bifida_xai.data.metadata import Sidecar, apply_overrides, is_oblique, read_overrides, read_participants, read_sidecar, recon_method, surgery_status
-from fetal_mri_spina_bifida_xai.data.preprocessing import load_volume
+from fetal_mri_spina_bifida_xai.data.metadata import (
+    Sidecar,
+    apply_overrides,
+    is_oblique,
+    read_overrides,
+    read_participants,
+    read_sidecar,
+    recon_method,
+    surgery_status,
+)
 
 from ..conftest import (
-    DATASET_NAME,
     EXTENDED_HEADER,
     SIDECAR_WITH_TRAILING_COMMA,
-    TILTED_SUBJECT,
 )
+from .conftest import EXPECTED_LABELS, make_overrides
 
 
 class TestReadParticipants:

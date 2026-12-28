@@ -11,7 +11,12 @@ import pytest
 from numpy.testing import assert_allclose
 
 from fetal_mri_spina_bifida_xai.config import PROJECT_ROOT
-from fetal_mri_spina_bifida_xai.data.features import FEATURE_COLUMNS, TISSUES, compute_features, tissue_volumes
+from fetal_mri_spina_bifida_xai.data.features import (
+    FEATURE_COLUMNS,
+    TISSUES,
+    compute_features,
+    tissue_volumes,
+)
 from fetal_mri_spina_bifida_xai.data.labels import build_labels
 from fetal_mri_spina_bifida_xai.data.metadata import read_participants
 

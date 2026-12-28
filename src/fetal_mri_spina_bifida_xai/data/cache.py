@@ -1,7 +1,8 @@
 """The preprocessing cache: file names, configuration fingerprint and batch processing.
 
 Each volume is stored as ``<key>_image.npy`` (float16, masked and z-scored), ``<key>_mask.npy``
-(uint8) and ``<key>_meta.json`` (fingerprint of the settings that produced them).
+(uint8) and ``<key>_meta.json`` (fingerprint of the settings that produced them). The key is the
+name of the raw image file without its NIfTI suffix.
 """
 
 import hashlib
@@ -19,9 +20,9 @@ import pandas as pd
 from ..config import PreprocessingConfig
 from .labels import resolve_path
 from .preprocessing import preprocess_volume
+from .tables import require_columns
 
 logger = logging.getLogger(__name__)
-
 
 # Bump when the pipeline code changes the arrays it writes for the same settings: every cache
 # built before is then treated as stale.
@@ -35,22 +36,20 @@ class Outcome(StrEnum):
     SKIPPED = "skipped"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Record:
     """One volume to preprocess.
 
     Attributes:
-        key: Cache key; the volume is stored as ``<key>_image.npy`` and ``<key>_mask.npy``.
         image_path: The T2w NIfTI file.
         seg_path: The segmentation NIfTI file, used only for the brain mask.
     """
 
-    key: str
     image_path: Path
     seg_path: Path
 
 
-@dataclass
+@dataclass(slots=True)
 class BatchReport:
     """Result of :func:`preprocess_all`: keys per outcome and the error message of each failure."""
 
@@ -59,20 +58,41 @@ class BatchReport:
     failed: dict[str, str] = field(default_factory=dict)
 
 
-def cache_key(image_path: Path) -> str:
-    """Name a cached volume after its image file, without the ``.nii``/``.nii.gz`` suffix.
+@dataclass(frozen=True, slots=True)
+class CachePaths:
+    """The three cache files of one volume.
+
+    Attributes:
+        key: The raw image's file name without ``.nii``/``.nii.gz``, unique as long as names are.
+        image: The cached image (``<key>_image.npy``).
+        mask: The cached brain mask (``<key>_mask.npy``).
+        meta: The fingerprint of the settings that produced them (``<key>_meta.json``).
+    """
+
+    key: str
+    image: Path
+    mask: Path
+    meta: Path
+
+
+def cache_paths(processed_dir: Path, image_path: Path | str) -> CachePaths:
+    """Name the cache files of a volume: the one place that knows the naming scheme.
 
     Args:
-        image_path: Path of the raw image.
+        processed_dir: The cache folder (``paths.processed_dir``).
+        image_path: Path of the raw image, absolute or relative; only its file name is used.
 
     Returns:
-        The file name without its NIfTI suffix, unique as long as file names are.
+        The key and the three file paths.
     """
-    name = image_path.name
-    for suffix in (".nii.gz", ".nii"):
-        if name.endswith(suffix):
-            return name[: -len(suffix)]
-    return image_path.stem
+    name = Path(image_path).name
+    key = next((name.removesuffix(s) for s in (".nii.gz", ".nii") if name.endswith(s)), name)
+    return CachePaths(
+        key=key,
+        image=processed_dir / f"{key}_image.npy",
+        mask=processed_dir / f"{key}_mask.npy",
+        meta=processed_dir / f"{key}_meta.json",
+    )
 
 
 def records_from_labels(labels: pd.DataFrame, raw_dir: Path) -> list[Record]:
@@ -84,19 +104,16 @@ def records_from_labels(labels: pd.DataFrame, raw_dir: Path) -> list[Record]:
         raw_dir: The ``paths.raw_dir`` of the config on this machine.
 
     Returns:
-        One record per row, keyed by :func:`cache_key` of the image.
+        One record per row.
 
     Raises:
         ValueError: If a column is missing.
     """
-    missing = [c for c in ("image_path", "seg_path") if c not in labels.columns]
-    if missing:
-        raise ValueError(f"labels table is missing columns: {missing}")
-    records = []
-    for image, seg in zip(labels["image_path"], labels["seg_path"], strict=True):
-        image_path = resolve_path(raw_dir, str(image))
-        records.append(Record(cache_key(image_path), image_path, resolve_path(raw_dir, str(seg))))
-    return records
+    require_columns(labels.columns, ("image_path", "seg_path"), "labels table")
+    return [
+        Record(resolve_path(raw_dir, str(image)), resolve_path(raw_dir, str(seg)))
+        for image, seg in zip(labels["image_path"], labels["seg_path"], strict=True)
+    ]
 
 
 def config_fingerprint(config: PreprocessingConfig) -> str:
@@ -112,23 +129,17 @@ def config_fingerprint(config: PreprocessingConfig) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
-def cache_meta_path(out_dir: Path, key: str) -> Path:
-    """Path of the file that records which settings produced the cache of ``key``."""
-    return out_dir / f"{key}_meta.json"
-
-
-def read_cache_fingerprint(out_dir: Path, key: str) -> str | None:
+def read_cache_fingerprint(paths: CachePaths) -> str | None:
     """Read the fingerprint stored with a cached volume.
 
     Args:
-        out_dir: Cache directory.
-        key: Cache key of the volume.
+        paths: The cache files of the volume.
 
     Returns:
-        The stored fingerprint, or None if the file is missing or unreadable.
+        The stored fingerprint, or None if the meta file is missing or unreadable.
     """
     try:
-        return str(json.loads(cache_meta_path(out_dir, key).read_text())["fingerprint"])
+        return str(json.loads(paths.meta.read_text())["fingerprint"])
     except (FileNotFoundError, json.JSONDecodeError, KeyError):
         return None
 
@@ -144,11 +155,9 @@ def _write_atomically(path: Path, write: Callable[[BinaryIO], object]) -> None:
 def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConfig) -> Outcome:
     """Preprocess one volume into ``out_dir`` unless it is already cached with these settings.
 
-    The image is stored as float16 (``<key>_image.npy``), the mask as uint8 (``<key>_mask.npy``)
-    and the fingerprint of the settings in ``<key>_meta.json``. Every file is written under a
-    temporary name and renamed, the meta file last: a volume counts as cached only when all three
-    exist and the fingerprint matches, so neither an interrupted run nor a changed configuration
-    leaves a volume that a rerun would wrongly skip.
+    Every file is written under a temporary name and renamed, the meta file last: a volume counts
+    as cached only when all three exist and the fingerprint matches, so neither an interrupted run
+    nor a changed configuration leaves a volume that a rerun would wrongly skip.
 
     Args:
         record: The volume to process.
@@ -162,20 +171,19 @@ def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConf
         FileNotFoundError: If an input file is missing.
         ValueError: See :func:`preprocess_volume`.
     """
-    image_out = out_dir / f"{record.key}_image.npy"
-    mask_out = out_dir / f"{record.key}_mask.npy"
+    paths = cache_paths(out_dir, record.image_path)
     fingerprint = config_fingerprint(config)
-    stored = read_cache_fingerprint(out_dir, record.key)
-    if image_out.exists() and mask_out.exists() and stored == fingerprint:
+    stored = read_cache_fingerprint(paths)
+    if paths.image.exists() and paths.mask.exists() and stored == fingerprint:
         return Outcome.SKIPPED
     if stored is not None and stored != fingerprint:
-        logger.info("%s was cached with other settings (%s), reprocessing", record.key, stored)
+        logger.info("%s was cached with other settings (%s), reprocessing", paths.key, stored)
     image, mask = preprocess_volume(record.image_path, record.seg_path, config)
     out_dir.mkdir(parents=True, exist_ok=True)
-    _write_atomically(image_out, lambda f: np.save(f, image.astype(np.float16)))
-    _write_atomically(mask_out, lambda f: np.save(f, mask))
+    _write_atomically(paths.image, lambda f: np.save(f, image.astype(np.float16)))
+    _write_atomically(paths.mask, lambda f: np.save(f, mask))
     meta = json.dumps({"fingerprint": fingerprint}).encode()
-    _write_atomically(cache_meta_path(out_dir, record.key), lambda f: f.write(meta))
+    _write_atomically(paths.meta, lambda f: f.write(meta))
     return Outcome.PROCESSED
 
 
@@ -194,11 +202,12 @@ def preprocess_all(
     """
     report = BatchReport()
     for record in records:
+        key = cache_paths(out_dir, record.image_path).key
         try:
             outcome = preprocess_to_cache(record, out_dir, config)
         except (FileNotFoundError, ValueError) as error:
-            logger.warning("Preprocessing %s failed: %s", record.key, error)
-            report.failed[record.key] = str(error)
+            logger.warning("Preprocessing %s failed: %s", key, error)
+            report.failed[key] = str(error)
             continue
-        (report.processed if outcome is Outcome.PROCESSED else report.skipped).append(record.key)
+        (report.processed if outcome is Outcome.PROCESSED else report.skipped).append(key)
     return report

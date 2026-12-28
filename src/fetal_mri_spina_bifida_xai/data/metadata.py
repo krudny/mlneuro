@@ -6,7 +6,6 @@ The column names and values used here were read from the real files and are reco
 
 import csv
 import json
-import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +13,8 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+
+from .tables import require_columns
 
 # Values of the ``Pathology`` column of the extended participants table.
 SPINA_BIFIDA = "Spina Bifida"
@@ -72,9 +73,7 @@ def read_participants(path: Path) -> pd.DataFrame:
     header = [name.strip() for name in rows[0]]
     if header[-1] == "":
         header[-1] = FREE_TEXT
-    missing = [name for name in _REQUIRED_COLUMNS if name not in header]
-    if missing:
-        raise ValueError(f"{path} is missing columns: {missing}")
+    require_columns(header, _REQUIRED_COLUMNS, str(path))
     records: list[dict[str, str]] = []
     for number, row in enumerate(rows[1:], start=2):
         if len(row) > len(header):

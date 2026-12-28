@@ -10,7 +10,8 @@ import torch
 from torch.utils.data import Dataset
 
 from ..config import PreprocessingConfig
-from .cache import cache_key, config_fingerprint, read_cache_fingerprint
+from .cache import cache_paths, config_fingerprint, read_cache_fingerprint
+from .tables import require_columns
 
 Item = dict[str, Any]
 
@@ -49,36 +50,30 @@ class FetalMRIDataset(Dataset[Item]):
             ValueError: If ``preprocessing`` is given and a volume was cached with other settings
                 or has no metadata.
         """
-        missing = [
-            c
-            for c in ("subject_id", "label", "gestational_age_weeks", "image_path")
-            if c not in labels.columns
-        ]
-        if missing:
-            raise ValueError(f"labels table is missing columns: {missing}")
+        require_columns(
+            labels.columns,
+            ("subject_id", "label", "gestational_age_weeks", "image_path"),
+            "labels table",
+        )
         self._rows = labels.to_dict("records")
-        self._paths = [
-            processed_dir / f"{cache_key(Path(str(row['image_path'])))}_image.npy"
-            for row in self._rows
-        ]
-        absent = [p for p in self._paths if not p.is_file()]
+        self._cache = [cache_paths(processed_dir, str(row["image_path"])) for row in self._rows]
+        absent = [c.image for c in self._cache if not c.image.is_file()]
         if absent:
             raise FileNotFoundError(f"Cached image not found: {absent[0]} ({len(absent)} missing)")
         self._transform = transform
         self._expected_shape = None if preprocessing is None else preprocessing.target_shape
         if preprocessing is not None:
-            self._check_fingerprints(preprocessing, processed_dir)
+            self._check_fingerprints(preprocessing)
 
-    def _check_fingerprints(self, preprocessing: PreprocessingConfig, processed_dir: Path) -> None:
+    def _check_fingerprints(self, preprocessing: PreprocessingConfig) -> None:
         """Require every cached volume to come from the given preprocessing settings."""
         expected = config_fingerprint(preprocessing)
-        for path in self._paths:
-            key = path.name.removesuffix("_image.npy")
-            stored = read_cache_fingerprint(processed_dir, key)
+        for cached in self._cache:
+            stored = read_cache_fingerprint(cached)
             if stored != expected:
                 raise ValueError(
-                    f"Cache of {key} was built with other preprocessing settings "
-                    f"(stored {stored}, configured {expected}); rerun scripts/preprocess.py"
+                    f"Cache of {cached.key} was built with other preprocessing settings "
+                    f"(stored {stored}, configured {expected}); rerun `fmri preprocess`"
                 )
 
     def __len__(self) -> int:
@@ -95,11 +90,12 @@ class FetalMRIDataset(Dataset[Item]):
             The item dictionary, after the transform if one was given.
         """
         row = self._rows[index]
-        volume = np.load(self._paths[index]).astype(np.float32)
+        image_path = self._cache[index].image
+        volume = np.load(image_path).astype(np.float32)
         if self._expected_shape is not None and volume.shape != self._expected_shape:
             raise ValueError(
-                f"Cached image {self._paths[index]} has shape {volume.shape}, "
-                f"expected {self._expected_shape}; rerun scripts/preprocess.py"
+                f"Cached image {image_path} has shape {volume.shape}, "
+                f"expected {self._expected_shape}; rerun `fmri preprocess`"
             )
         item: Item = {
             "image": torch.from_numpy(volume).unsqueeze(0),

@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
+from .tables import require_columns
+
 logger = logging.getLogger(__name__)
 
 FOLD_COLUMNS = ["subject_id", "repeat", "fold"]
@@ -37,9 +39,7 @@ def make_folds(labels: pd.DataFrame, n_folds: int, n_repeats: int, seed: int) ->
         ValueError: If a column is missing, a subject has inconsistent strata, a stratum has fewer
             subjects than folds, or the result fails :func:`validate_folds`.
     """
-    missing = [c for c in ("subject_id", "label", "recon_method") if c not in labels.columns]
-    if missing:
-        raise ValueError(f"labels table is missing columns: {missing}")
+    require_columns(labels.columns, ("subject_id", "label", "recon_method"), "labels table")
     strata_of = _strata(labels)
     subjects = sorted(strata_of)
     stratum = [strata_of[s] for s in subjects]

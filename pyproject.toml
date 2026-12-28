@@ -66,7 +66,7 @@ pythonVersion = "3.12"
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["data", "reports"]
+extend-exclude = ["/data", "/reports"]
 
 [tool.ruff.lint]
 select = [

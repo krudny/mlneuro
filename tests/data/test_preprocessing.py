@@ -5,13 +5,19 @@ from pathlib import Path
 
 import nibabel as nib
 import numpy as np
-import pandas as pd
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
-from fetal_mri_spina_bifida_xai.data.cache import BatchReport, Outcome, Record, cache_key, config_fingerprint, preprocess_all, preprocess_to_cache, read_cache_fingerprint, records_from_labels
-from fetal_mri_spina_bifida_xai.data.preprocessing import brain_bbox, crop_or_pad, load_volume, normalise, preprocess_volume, reorient_ras, resample
+from fetal_mri_spina_bifida_xai.data.preprocessing import (
+    brain_bbox,
+    crop_or_pad,
+    load_volume,
+    normalise,
+    preprocess_volume,
+    reorient_ras,
+    resample,
+)
 
 from ..conftest import (
     BACKGROUND,

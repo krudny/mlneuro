@@ -5,13 +5,14 @@ import numpy as np
 import pandas as pd
 
 from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
-from fetal_mri_spina_bifida_xai.data.cache import cache_meta_path, config_fingerprint
-from fetal_mri_spina_bifida_xai.data.labels import LABEL_COLUMNS
+from fetal_mri_spina_bifida_xai.data.cache import cache_paths, config_fingerprint
+from fetal_mri_spina_bifida_xai.data.labels import LABEL_COLUMNS, LabelsResult, build_labels
+from fetal_mri_spina_bifida_xai.data.metadata import read_participants
 
 from ..conftest import DATASET_NAME, SYNTHETIC_PREPROCESSING
 
-
 # ------------------ expected labels ----------------
+
 
 def scan_path(subject: str, recon: str, kind: str) -> str:
     return f"{DATASET_NAME}/{subject}/anat/{subject}_rec-{recon}_{kind}.nii.gz"
@@ -90,10 +91,40 @@ def write_cache(
     """
     processed_dir.mkdir(parents=True, exist_ok=True)
     for subject, path in zip(labels["subject_id"], labels["image_path"], strict=True):
-        key = Path(path).name.removesuffix(".nii.gz")
+        cached = cache_paths(processed_dir, path)
         value = float(subject.removeprefix("sub-"))
-        np.save(processed_dir / f"{key}_image.npy", np.full(CACHE_SHAPE, value, dtype=np.float16))
-        np.save(processed_dir / f"{key}_mask.npy", np.ones(CACHE_SHAPE, dtype=np.uint8))
-        cache_meta_path(processed_dir, key).write_text(
-            json.dumps({"fingerprint": config_fingerprint(config)})
-        )
+        np.save(cached.image, np.full(CACHE_SHAPE, value, dtype=np.float16))
+        np.save(cached.mask, np.ones(CACHE_SHAPE, dtype=np.uint8))
+        cached.meta.write_text(json.dumps({"fingerprint": config_fingerprint(config)}))
+
+
+# ------------------ labels of the synthetic archive ----------------
+
+
+def build_synthetic_labels(
+    archive: tuple[Path, Path],
+    *,
+    participants: pd.DataFrame | None = None,
+    archive_table: bool = False,
+    overrides: pd.DataFrame | None = None,
+) -> LabelsResult:
+    """Run :func:`build_labels` on the synthetic archive of the ``archive`` fixture.
+
+    Args:
+        archive: The fixture's ``(raw_dir, extended participants table)``.
+        participants: A participants frame to use instead of reading the extended table.
+        archive_table: Also pass the archive's own table, so that age conflicts are flagged.
+        overrides: Metadata overrides to apply.
+
+    Returns:
+        The labels result.
+    """
+    raw_dir, extended = archive
+    dataset = raw_dir / DATASET_NAME
+    return build_labels(
+        read_participants(extended) if participants is None else participants,
+        dataset,
+        raw_dir,
+        read_participants(dataset / "participants.tsv") if archive_table else None,
+        overrides,
+    )

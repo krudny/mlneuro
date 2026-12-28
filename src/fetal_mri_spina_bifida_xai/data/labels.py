@@ -23,6 +23,7 @@ from .metadata import (
     recon_method,
     surgery_status,
 )
+from .tables import require_columns
 
 logger = logging.getLogger(__name__)
 
@@ -83,9 +84,7 @@ def read_labels(path: Path) -> pd.DataFrame:
     if not path.is_file():
         raise FileNotFoundError(f"Labels file not found: {path}")
     frame = pd.read_csv(path, dtype=str, keep_default_na=False)
-    missing = [c for c in LABEL_COLUMNS if c not in frame.columns]
-    if missing:
-        raise ValueError(f"{path} is missing columns: {missing}")
+    require_columns(frame.columns, LABEL_COLUMNS, str(path))
     flags = frame["ga_conflict"].tolist()
     invalid = sorted({f for f in flags if f not in ("True", "False")})
     if invalid:
