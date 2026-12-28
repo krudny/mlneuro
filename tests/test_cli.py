@@ -11,7 +11,7 @@ import pytest
 from fetal_mri_spina_bifida_xai.cli import main
 from fetal_mri_spina_bifida_xai.data.labels import read_labels
 
-from .conftest import write_scan
+from .conftest import truncate_file, write_scan
 
 # The first eight bytes of every PNG file.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -91,6 +91,23 @@ class TestPreprocess:
         assert (
             f"FAILED sub-001_rec-mial_T2w: Image file not found: {image}" in capsys.readouterr().out
         )
+
+    def test_a_truncated_image_gives_exit_code_1_and_the_other_volumes_are_cached(
+        self, workspace: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _run(workspace, "prepare-labels")
+        image = tmp_path / "raw" / "feta_test" / "sub-001" / "anat" / "sub-001_rec-mial_T2w.nii.gz"
+        truncate_file(image)
+
+        code = _run(workspace, "preprocess")
+
+        output = capsys.readouterr().out
+        cached = sorted(p.name for p in (tmp_path / "processed").glob("*_image.npy"))
+        assert code == 1
+        assert "processed 8, skipped 0, failed 1" in output
+        assert f"FAILED sub-001_rec-mial_T2w: Cannot read {image} as a NIfTI image" in output
+        assert len(cached) == 8
+        assert "sub-001_rec-mial_T2w_image.npy" not in cached
 
     def test_without_labels_it_gives_exit_code_1(
         self, workspace: Path, capsys: pytest.CaptureFixture[str]

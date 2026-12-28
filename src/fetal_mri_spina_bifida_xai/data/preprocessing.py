@@ -6,12 +6,14 @@ which intensities are normalised. Its tissue labels never reach the image.
 
 import logging
 import math
+import zlib
 from collections.abc import Sequence
 from pathlib import Path
 
 import nibabel as nib
 import numpy as np
 import numpy.typing as npt
+from nibabel.filebasedimages import ImageFileError
 from scipy import ndimage
 
 from ..config import PreprocessingConfig
@@ -36,13 +38,19 @@ def load_volume(path: Path) -> nib.Nifti1Image:
 
     Raises:
         FileNotFoundError: If ``path`` does not exist; the message names it.
-        ValueError: If the file is not a NIfTI image.
+        ValueError: If the file is not a NIfTI image or is corrupt or truncated (the original
+            error is the ``__cause__``). The data is read once to find out, because nibabel
+            would otherwise only fail later, when the array is first used.
     """
     if not path.is_file():
         raise FileNotFoundError(f"Image file not found: {path}")
-    image = nib.load(path)
-    if not isinstance(image, nib.Nifti1Image):
-        raise ValueError(f"{path} is not a NIfTI image")
+    try:
+        image = nib.load(path)
+        if not isinstance(image, nib.Nifti1Image):
+            raise ValueError(f"{path} is not a NIfTI image")
+        np.asanyarray(image.dataobj)
+    except (ImageFileError, OSError, EOFError, zlib.error) as error:
+        raise ValueError(f"Cannot read {path} as a NIfTI image: {error}") from error
     return image
 
 

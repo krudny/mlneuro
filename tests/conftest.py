@@ -134,6 +134,11 @@ def write_scan(
     return paths
 
 
+def truncate_file(path: Path) -> None:
+    """Cut a file to its first half: a gzip stream that ends early, as after an interrupted copy."""
+    path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+
+
 # ------------------ synthetic archive ----------------
 
 # Name of the dataset folder inside the synthetic raw directory (the real one is feta_2.4).

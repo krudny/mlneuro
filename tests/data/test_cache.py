@@ -27,6 +27,7 @@ from fetal_mri_spina_bifida_xai.data.preprocessing import (
 
 from ..conftest import (
     SYNTHETIC_PREPROCESSING,
+    truncate_file,
     write_scan,
 )
 
@@ -245,6 +246,30 @@ class TestPreprocessAll:
         report = preprocess_all(records, out_dir, SYNTHETIC_PREPROCESSING)
 
         assert report == BatchReport(processed=["sub-002_T2w"], skipped=["sub-001_T2w"], failed={})
+
+    def test_a_truncated_image_fails_alone_and_the_other_volumes_are_still_processed(
+        self, tmp_path: Path
+    ) -> None:
+        first = write_scan(tmp_path, "sub-001")
+        broken = write_scan(tmp_path, "sub-002", seed=2)
+        last = write_scan(tmp_path, "sub-003", seed=3)
+        truncate_file(broken.image)
+        records = [
+            Record(first.image, first.seg),
+            Record(broken.image, broken.seg),
+            Record(last.image, last.seg),
+        ]
+
+        report = preprocess_all(records, tmp_path / "processed", SYNTHETIC_PREPROCESSING)
+
+        assert (report.processed, report.skipped, list(report.failed)) == (
+            ["sub-001_T2w", "sub-003_T2w"],
+            [],
+            ["sub-002_T2w"],
+        )
+        assert report.failed["sub-002_T2w"].startswith(
+            f"Cannot read {broken.image} as a NIfTI image"
+        )
 
     def test_a_value_error_is_also_recorded_as_a_failure(self, tmp_path: Path) -> None:
         a = write_scan(tmp_path, "a")

@@ -24,6 +24,7 @@ from ..conftest import (
     BLOB_SLICES,
     SYNTHETIC_PREPROCESSING,
     SYNTHETIC_SHAPE,
+    truncate_file,
     write_scan,
 )
 
@@ -36,6 +37,28 @@ class TestLoadVolume:
 
         with pytest.raises(FileNotFoundError, match=re.escape(f"Image file not found: {missing}")):
             load_volume(missing)
+
+    def test_a_truncated_file_is_reported_by_path_with_the_original_error_as_cause(
+        self, tmp_path: Path
+    ) -> None:
+        scan = write_scan(tmp_path, "sub-001")
+        truncate_file(scan.image)
+
+        with pytest.raises(
+            ValueError, match=re.escape(f"Cannot read {scan.image} as a NIfTI image")
+        ) as raised:
+            load_volume(scan.image)
+
+        assert isinstance(raised.value.__cause__, (OSError, EOFError))
+
+    def test_a_file_that_is_not_gzip_nor_nifti_at_all_is_reported_by_path(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "garbage.nii.gz"
+        path.write_bytes(b"this is not an image")
+
+        with pytest.raises(ValueError, match=re.escape(f"Cannot read {path} as a NIfTI image")):
+            load_volume(path)
 
     def test_a_file_that_is_not_a_nifti_image_is_rejected(self, tmp_path: Path) -> None:
         path = tmp_path / "scan.mgz"
