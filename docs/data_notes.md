@@ -4,6 +4,26 @@ Findings about the real files, read on 2026-12-28 from `data/raw/feta_2.4/` and 
 (nothing under `data/` was modified). Every number below was computed from those files, not copied
 from the project PDF. Code must be written against this document, not against assumptions.
 
+## 0. Key findings (read this first)
+
+1. **Only 62 subjects can be used, not 70-72.** Images exist for `sub-001..sub-080` only: 31 spina
+   bifida + 31 neurotypical (+ 18 other pathologies, excluded). `data/participants.tsv` also lists
+   `sub-081..sub-090` (7 spina bifida, 3 neurotypical) **without any image or segmentation**. These 10
+   must not enter `labels.csv`. The project PDF's 34 / 36 refers to the larger refined release; we hold
+   images for 31 / 31 of them. Open question for the user and the teacher.
+2. **Diagnosis source** is `data/participants.tsv` (Pathology `Spina Bifida` / `Neurotypical` /
+   `Pathological`). It agrees with the archive's own `participants.tsv` on all 80 shared subjects: the
+   31 archive `Neurotypical` are `Neurotypical`; the 49 archive `Pathological` are 31 `Spina Bifida` + 18
+   `Pathological`.
+3. **Discrepancy: gestational age of sub-006** is 24.9 in the archive file and 26.9 in
+   `data/participants.tsv`. All other 79 agree. Default: use `data/participants.tsv`, keep the conflict
+   on record here (nothing is silently chosen).
+4. **Surgery status is partly available**, contrary to the first assumption: the unnamed fifth column of
+   `data/participants.tsv` has `SB postop` / `SB preop` remarks for 5 of the 31 spina bifida subjects
+   (section 6). For the other 26 it is genuinely unknown. Site is not available anywhere.
+5. **Strong confounders:** gestational age, reconstruction method (25 of 31 spina bifida are `mial`),
+   and reconstruction quality rating (section 4).
+
 ## 1. What is on disk
 
 ```
@@ -117,6 +137,10 @@ Gestational age (weeks), from `data/participants.tsv`, subjects present in the a
 | Neurotypical | 31 | 28.82 | 3.58 | 22.7 | 34.8 |
 | Spina bifida | 31 | 25.97 | 2.48 | 20.0 | 30.4 |
 | Other pathology (not used) | 18 | 25.89 | 4.14 | 20.1 | 33.1 |
+
+For comparison, over all 90 rows of the TSV (including the 10 subjects without images): neurotypical 34,
+mean 28.68, range 21.2-34.8; spina bifida 38, mean 26.03, range 20.0-30.4. The 21.2 (sub-088) belongs to a
+subject without an image, so it is not part of the 62.
 
 Neurotypical subjects are about 2.9 weeks older on average and reach ages (up to 34.8) that no spina
 bifida subject reaches (up to 30.4). A classifier could get a lot of its accuracy from age alone.
