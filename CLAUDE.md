@@ -157,6 +157,7 @@ Layout mirrors `src/`: `tests/test_<module>.py`, with a `tests/__init__.py` so t
   `docs`, `build`, `chore`. Scopes: `data`, `preprocessing`, `splits`, `features`, `dataset`, `cli`,
   `evaluation`, `models`, `xai`, `docs`, `build`. Example: `feat(splits): grouped stratified folds by subject`.
 - One commit per concern, with the code and its tests together.
+- Commit messages and pull request descriptions carry **no** `Co-Authored-By` trailer and no "Generated with" line; the author is the user alone.
 - Before a change counts as done: `uv run pre-commit run --all-files` and
   `uv run pytest --cov` pass, or the failures are named in the report.
 - Do not bypass hooks (`--no-verify`) and do not loosen a rule or an assertion to get green; fix the cause.
