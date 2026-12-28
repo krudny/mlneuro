@@ -10,8 +10,9 @@ University project (3 people): classify fetal brain T2w MRI from the **FeTA** da
 (3D Grad-CAM / attention) and check whether the model uses anatomy or confounders (gestational age,
 site, reconstruction method, pre/post surgery). Results are exploratory, not clinical.
 
-- Task text: `Projects2026.pdf`, Project 1. Current work: [`docs/PLAN_part1.md`](docs/PLAN_part1.md)
-  (repo, data, preprocessing). Findings about the real files: `docs/data_notes.md` (written in Phase 0).
+- Task text: `Projects2026.pdf`, Project 1. Part 1 (data, preprocessing, folds, dataset interface) is
+  implemented and documented in `README.md`; findings about the real files and the decisions taken:
+  `docs/data_notes.md`. Part 2 (baselines, evaluation) and Part 3 (explainability) are for teammates.
 - Team split: A = data and preprocessing, B = baselines and evaluation, C = explainability.
 
 ## Commands
@@ -29,7 +30,7 @@ uv run ruff check src tests scripts
 uv run ruff format src tests scripts
 uv run pyright                            # include: src, tests, scripts
 uv run pre-commit run --all-files         # every hook, as on commit
-uv run python scripts/prepare_labels.py   # see docs/PLAN_part1.md for the pipeline order
+uv run python scripts/prepare_labels.py   # the pipeline order is in README.md, "Running the pipeline"
 ```
 
 `pre-commit` has `fail_fast: true`: the first failing hook stops the run. Adding a dependency:
@@ -69,7 +70,7 @@ configs/ data/ reports/   inputs and generated output (data/ and reports/ are gi
 ```
 
 Data contracts (`labels.csv`, `folds.csv`, `features.csv`, the `Dataset` item dict) are defined in
-`docs/PLAN_part1.md` section 6; teammates build on them, so change them only together.
+`README.md`, section "Data contracts"; teammates build on them, so change them only together.
 
 ## Code style
 
