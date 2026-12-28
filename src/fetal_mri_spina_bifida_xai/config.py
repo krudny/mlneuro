@@ -17,6 +17,7 @@ class PathsConfig:
 
     raw_dir: Path
     participants_tsv: Path
+    metadata_overrides: Path
     processed_dir: Path
     labels_csv: Path
     folds_csv: Path

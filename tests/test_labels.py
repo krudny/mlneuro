@@ -12,9 +12,11 @@ from fetal_mri_spina_bifida_xai.labels import (
     LABEL_COLUMNS,
     LabelsResult,
     Sidecar,
+    apply_overrides,
     build_labels,
     find_dataset_dir,
     is_oblique,
+    read_overrides,
     read_participants,
     read_sidecar,
     recon_method,
@@ -490,3 +492,152 @@ class TestLabelsResult:
         first.excluded_not_in_archive.append("sub-009")
 
         assert second.excluded_not_in_archive == []
+
+
+class TestReadOverrides:
+    # ------------------ file ----------------
+
+    def test_comment_lines_are_skipped_and_values_are_trimmed(self, tmp_path: Path) -> None:
+        path = tmp_path / "overrides.csv"
+        path.write_text(
+            "# a comment\nsubject_id,field,value,source\n"
+            "# sub-001,surgery_status,post,example\n"
+            "sub-006 , gestational_age_weeks , 24.9 , clinic\n"
+        )
+
+        assert_frame_equal(
+            read_overrides(path),
+            pd.DataFrame(
+                {
+                    "subject_id": ["sub-006"],
+                    "field": ["gestational_age_weeks"],
+                    "value": ["24.9"],
+                    "source": ["clinic"],
+                }
+            ),
+        )
+
+    def test_a_header_only_file_gives_no_rows(self, tmp_path: Path) -> None:
+        path = tmp_path / "overrides.csv"
+        path.write_text("subject_id,field,value,source\n")
+
+        assert read_overrides(path).empty
+
+    def test_the_tracked_default_file_is_valid_and_empty(self) -> None:
+        assert read_overrides(Path(__file__).parents[1] / "configs/metadata_overrides.csv").empty
+
+    def test_a_missing_file_is_reported_by_path(self, tmp_path: Path) -> None:
+        missing = tmp_path / "overrides.csv"
+
+        with pytest.raises(
+            FileNotFoundError, match=re.escape(f"Metadata overrides file not found: {missing}")
+        ):
+            read_overrides(missing)
+
+    def test_a_wrong_header_is_rejected(self, tmp_path: Path) -> None:
+        path = tmp_path / "overrides.csv"
+        path.write_text("subject,field,value\n")
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape(f"{path} must start with the header subject_id,field,value,source"),
+        ):
+            read_overrides(path)
+
+
+def _overrides(*rows: tuple[str, str, str]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [[subject, field, value, "test"] for subject, field, value in rows],
+        columns=pd.Index(["subject_id", "field", "value", "source"]),
+    )
+
+
+class TestApplyOverrides:
+    # ------------------ values ----------------
+
+    def test_each_allowed_field_is_replaced_for_its_subject_only(self) -> None:
+        overrides = _overrides(
+            ("sub-006", "gestational_age_weeks", "24.9"),
+            ("sub-002", "surgery_status", "pre"),
+            ("sub-001", "manufacturer", "Siemens"),
+        )
+
+        table = apply_overrides(EXPECTED, overrides)
+
+        expected = EXPECTED.copy()
+        expected.loc[expected["subject_id"] == "sub-006", "gestational_age_weeks"] = 24.9
+        expected.loc[expected["subject_id"] == "sub-002", "surgery_status"] = "pre"
+        expected.loc[expected["subject_id"] == "sub-001", "manufacturer"] = "Siemens"
+        assert_frame_equal(table, expected)
+
+    def test_the_input_table_is_not_modified(self) -> None:
+        before = EXPECTED.copy()
+
+        apply_overrides(EXPECTED, _overrides(("sub-001", "manufacturer", "Siemens")))
+
+        assert_frame_equal(EXPECTED, before)
+
+    def test_no_overrides_leave_the_table_as_it_is(self) -> None:
+        assert_frame_equal(apply_overrides(EXPECTED, _overrides()), EXPECTED)
+
+    # ------------------ errors ----------------
+
+    @pytest.mark.parametrize(
+        ("rows", "message"),
+        [
+            pytest.param(
+                [("sub-001", "label", "1")],
+                "Cannot override field 'label'; allowed: "
+                "['gestational_age_weeks', 'surgery_status', 'manufacturer']",
+                id="field-not-allowed",
+            ),
+            pytest.param(
+                [("sub-081", "surgery_status", "post")],
+                "Override for sub-081 but it is not in the labels table",
+                id="unknown-subject",
+            ),
+            pytest.param(
+                [("sub-002", "surgery_status", "postop")],
+                "Invalid surgery_status 'postop' for sub-002; "
+                "allowed: ['none', 'pre', 'post', 'unknown']",
+                id="invalid-surgery-status",
+            ),
+            pytest.param(
+                [("sub-006", "gestational_age_weeks", "late")],
+                "Gestational age 'late' for sub-006 is not a number",
+                id="age-not-a-number",
+            ),
+            pytest.param(
+                [("sub-002", "surgery_status", "pre"), ("sub-002", "surgery_status", "post")],
+                "Duplicate overrides for (subject, field): [['sub-002', 'surgery_status']]",
+                id="same-field-twice",
+            ),
+        ],
+    )
+    def test_an_invalid_override_is_rejected_with_a_clear_message(
+        self, rows: list[tuple[str, str, str]], message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=re.escape(message)):
+            apply_overrides(EXPECTED, _overrides(*rows))
+
+
+class TestBuildLabelsWithOverrides:
+    # ------------------ integration ----------------
+
+    def test_overrides_are_applied_after_the_table_is_built_and_keep_the_conflict_flag(
+        self, archive: tuple[Path, Path]
+    ) -> None:
+        raw_dir, extended = archive
+        dataset = raw_dir / DATASET_NAME
+        overrides = _overrides(("sub-003", "gestational_age_weeks", "22.9"))
+
+        table = build_labels(
+            read_participants(extended),
+            dataset,
+            raw_dir,
+            read_participants(dataset / "participants.tsv"),
+            overrides,
+        ).table
+
+        row = table.loc[table["subject_id"] == "sub-003"].iloc[0]
+        assert (row["gestational_age_weeks"], row["ga_conflict"]) == (22.9, True)

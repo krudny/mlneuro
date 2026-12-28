@@ -17,6 +17,7 @@ VALID_CONFIG: dict[str, Any] = {
     "paths": {
         "raw_dir": "data/raw",
         "participants_tsv": "data/participants.tsv",
+        "metadata_overrides": "configs/metadata_overrides.csv",
         "processed_dir": "data/processed",
         "labels_csv": "data/labels.csv",
         "folds_csv": "data/folds.csv",

@@ -48,6 +48,11 @@ LABEL_COLUMNS = [
 
 OBLIQUE_FLAG = "oblique_affine"
 
+# Fields that configs/metadata_overrides.csv may change, and the values allowed for surgery_status.
+OVERRIDABLE_FIELDS = ("gestational_age_weeks", "surgery_status", "manufacturer")
+SURGERY_STATUSES = ("none", "pre", "post", "unknown")
+OVERRIDE_COLUMNS = ["subject_id", "field", "value", "source"]
+
 _REQUIRED_COLUMNS = ("participant_id", "Pathology", "Gestational age")
 _RECON_PATTERN = re.compile(r"_rec-(mial|irtk)_")
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
@@ -252,8 +257,81 @@ def find_dataset_dir(raw_dir: Path) -> Path:
     return found[0]
 
 
+def read_overrides(path: Path) -> pd.DataFrame:
+    """Read the metadata overrides file.
+
+    Lines starting with ``#`` are comments, so an example can be kept in the file.
+
+    Args:
+        path: CSV with the columns ``subject_id, field, value, source``.
+
+    Returns:
+        The overrides as strings, possibly with no rows.
+
+    Raises:
+        FileNotFoundError: If ``path`` does not exist.
+        ValueError: If the columns are not exactly :data:`OVERRIDE_COLUMNS`.
+    """
+    if not path.is_file():
+        raise FileNotFoundError(f"Metadata overrides file not found: {path}")
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = [row for row in csv.reader(handle) if row and not row[0].startswith("#")]
+    if not rows or [name.strip() for name in rows[0]] != OVERRIDE_COLUMNS:
+        raise ValueError(f"{path} must start with the header {','.join(OVERRIDE_COLUMNS)}")
+    return pd.DataFrame(
+        [[cell.strip() for cell in row] for row in rows[1:]], columns=pd.Index(OVERRIDE_COLUMNS)
+    )
+
+
+def apply_overrides(table: pd.DataFrame, overrides: pd.DataFrame) -> pd.DataFrame:
+    """Replace single values of the labels table with the ones of the overrides file.
+
+    Args:
+        table: A labels table.
+        overrides: Output of :func:`read_overrides`.
+
+    Returns:
+        A copy of ``table`` with the overrides applied, in file order.
+
+    Raises:
+        ValueError: If a field is not overridable, a subject is not in the table, a
+            ``surgery_status`` value is invalid, a gestational age is not a number, or the same
+            subject and field appear twice.
+    """
+    result = table.copy()
+    duplicated = overrides.duplicated(["subject_id", "field"])
+    if duplicated.any():
+        pairs = overrides.loc[duplicated, ["subject_id", "field"]].values.tolist()
+        raise ValueError(f"Duplicate overrides for (subject, field): {pairs}")
+    for row in overrides.to_dict("records"):
+        subject, name, value = str(row["subject_id"]), str(row["field"]), str(row["value"])
+        if name not in OVERRIDABLE_FIELDS:
+            raise ValueError(f"Cannot override field '{name}'; allowed: {list(OVERRIDABLE_FIELDS)}")
+        position = result.index[(result["subject_id"] == subject).to_numpy()]
+        if len(position) == 0:
+            raise ValueError(f"Override for {subject} but it is not in the labels table")
+        if name == "surgery_status" and value not in SURGERY_STATUSES:
+            raise ValueError(
+                f"Invalid surgery_status '{value}' for {subject}; allowed: {list(SURGERY_STATUSES)}"
+            )
+        if name == "gestational_age_weeks":
+            try:
+                result.loc[position, name] = float(value)
+            except ValueError:
+                raise ValueError(
+                    f"Gestational age '{value}' for {subject} is not a number"
+                ) from None
+        else:
+            result.loc[position, name] = value
+    return result
+
+
 def build_labels(
-    participants: pd.DataFrame, dataset_dir: Path, raw_dir: Path, archive_ga: pd.DataFrame | None
+    participants: pd.DataFrame,
+    dataset_dir: Path,
+    raw_dir: Path,
+    archive_ga: pd.DataFrame | None,
+    overrides: pd.DataFrame | None = None,
 ) -> LabelsResult:
     """Build the labels table.
 
@@ -267,13 +345,15 @@ def build_labels(
         raw_dir: The folder ``image_path`` and ``seg_path`` are relative to.
         archive_ga: Output of :func:`read_participants` for the archive's own table, used to flag a
             gestational age that differs between the two tables; None skips the comparison.
+        overrides: Output of :func:`read_overrides`, applied after the table is built (the
+            ``ga_conflict`` flag keeps describing the two source tables); None applies nothing.
 
     Returns:
         The table and the lists of excluded and repaired items.
 
     Raises:
         ValueError: If a subject appears twice, has an unknown ``Pathology`` value, or a sidecar is
-            unreadable, or nothing is left.
+            unreadable, if nothing is left, or an override is invalid (see :func:`apply_overrides`).
         FileNotFoundError: If an included subject lacks its image or segmentation.
     """
     if participants["participant_id"].duplicated().any():
@@ -323,6 +403,8 @@ def build_labels(
     if not rows:
         raise ValueError(f"No neurotypical or spina bifida subject with images in {dataset_dir}")
     result.table = pd.DataFrame(rows, columns=pd.Index(LABEL_COLUMNS))
+    if overrides is not None:
+        result.table = apply_overrides(result.table, overrides)
     logger.info(
         "labels: %d included, %d other pathology excluded, %d without images excluded",
         len(rows),

@@ -6,7 +6,12 @@ import sys
 from pathlib import Path
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
-from fetal_mri_spina_bifida_xai.labels import build_labels, find_dataset_dir, read_participants
+from fetal_mri_spina_bifida_xai.labels import (
+    build_labels,
+    find_dataset_dir,
+    read_overrides,
+    read_participants,
+)
 
 
 def main() -> int:
@@ -27,6 +32,7 @@ def main() -> int:
         dataset_dir,
         config.paths.raw_dir,
         read_participants(dataset_dir / "participants.tsv"),
+        read_overrides(config.paths.metadata_overrides),
     )
     result.table.to_csv(config.paths.labels_csv, index=False)
 

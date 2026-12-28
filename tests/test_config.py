@@ -34,6 +34,7 @@ class TestLoadConfig:
             paths=PathsConfig(
                 raw_dir=tmp_path / "data/raw",
                 participants_tsv=tmp_path / "data/participants.tsv",
+                metadata_overrides=tmp_path / "configs/metadata_overrides.csv",
                 processed_dir=tmp_path / "data/processed",
                 labels_csv=tmp_path / "data/labels.csv",
                 folds_csv=tmp_path / "data/folds.csv",
