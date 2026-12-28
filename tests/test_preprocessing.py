@@ -320,6 +320,29 @@ class TestPreprocessVolume:
         assert_array_equal(las_image, ras_image)
         assert_array_equal(las_mask, ras_mask)
 
+    def test_scans_with_different_orientation_and_voxel_size_end_up_on_the_same_grid(
+        self, tmp_path: Path
+    ) -> None:
+        # The same physical brain, once as RAS at 2 mm (like a mial reconstruction) and once as
+        # LAS at 1 mm (like an irtk one): every blob index range doubles at the finer grid.
+        coarse = write_scan(tmp_path, "coarse")
+        fine = write_scan(
+            tmp_path,
+            "fine",
+            spacing=(1.0, 1.0, 1.0),
+            shape=(48, 40, 32),
+            blob=(slice(16, 32), slice(14, 26), slice(12, 20)),
+            flip_x=True,
+        )
+
+        coarse_image, coarse_mask = preprocess_volume(
+            coarse.image, coarse.seg, SYNTHETIC_PREPROCESSING
+        )
+        fine_image, fine_mask = preprocess_volume(fine.image, fine.seg, SYNTHETIC_PREPROCESSING)
+
+        assert fine_image.shape == coarse_image.shape == (16, 16, 16)
+        assert_array_equal(fine_mask, coarse_mask)
+
     # ------------------ errors ----------------
 
     def test_a_missing_image_is_reported_by_name(self, tmp_path: Path) -> None:
