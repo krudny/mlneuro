@@ -5,6 +5,7 @@ from pathlib import Path
 
 import nibabel as nib
 import numpy as np
+import pandas as pd
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
@@ -21,6 +22,7 @@ from fetal_mri_spina_bifida_xai.preprocessing import (
     preprocess_all,
     preprocess_to_cache,
     preprocess_volume,
+    records_from_labels,
     reorient_ras,
     resample,
 )
@@ -503,3 +505,34 @@ class TestPreprocessAll:
 
         assert list(report.failed) == ["a"]
         assert report.failed["a"].startswith(f"Image {a.image} has shape (24, 20, 16)")
+
+
+class TestRecordsFromLabels:
+    # ------------------ records ----------------
+
+    def test_paths_are_resolved_against_the_raw_directory_and_keyed_by_image_name(
+        self, tmp_path: Path
+    ) -> None:
+        labels = pd.DataFrame(
+            {
+                "image_path": ["feta/sub-001/anat/sub-001_rec-mial_T2w.nii.gz"],
+                "seg_path": ["feta/sub-001/anat/sub-001_rec-mial_dseg.nii.gz"],
+            }
+        )
+
+        records = records_from_labels(labels, tmp_path / "raw")
+
+        assert records == [
+            Record(
+                key="sub-001_rec-mial_T2w",
+                image_path=tmp_path / "raw/feta/sub-001/anat/sub-001_rec-mial_T2w.nii.gz",
+                seg_path=tmp_path / "raw/feta/sub-001/anat/sub-001_rec-mial_dseg.nii.gz",
+            )
+        ]
+
+    def test_a_table_without_path_columns_is_rejected(self, tmp_path: Path) -> None:
+        with pytest.raises(
+            ValueError,
+            match=re.escape("labels table is missing columns: ['image_path', 'seg_path']"),
+        ):
+            records_from_labels(pd.DataFrame({"subject_id": ["sub-001"]}), tmp_path)

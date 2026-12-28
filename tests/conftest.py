@@ -89,6 +89,7 @@ def write_scan(
     shape: tuple[int, int, int] = SYNTHETIC_SHAPE,
     blob: tuple[slice, slice, slice] = BLOB_SLICES,
     flip_x: bool = False,
+    tilt_deg: float = 0.0,
     seed: int = 0,
 ) -> SyntheticScan:
     """Write ``<name>_T2w.nii.gz`` and ``<name>_dseg.nii.gz``: a noisy blob on a flat background.
@@ -103,6 +104,7 @@ def write_scan(
         blob: Index ranges of the blob in the stored array.
         flip_x: Store the x axis reversed (an LAS affine) with the data flipped to match, so the
             same physical blob is described in a different orientation.
+        tilt_deg: Rotation of the voxel grid about the z axis, which makes the affine oblique.
         seed: Seed of the intensity noise.
 
     Returns:
@@ -119,7 +121,83 @@ def write_scan(
         image, seg = image[::-1], seg[::-1]
         affine[0, 0] = -spacing[0]
         affine[0, 3] = spacing[0] * (shape[0] - 1)
+    if tilt_deg:
+        angle = np.radians(tilt_deg)
+        rotation = np.eye(4)
+        rotation[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+        affine = rotation @ affine
     paths = SyntheticScan(directory / f"{name}_T2w.nii.gz", directory / f"{name}_dseg.nii.gz")
     nib.save(nib.Nifti1Image(np.ascontiguousarray(image), affine), paths.image)
     nib.save(nib.Nifti1Image(np.ascontiguousarray(seg), affine), paths.seg)
     return paths
+
+
+# ------------------ synthetic archive ----------------
+
+# Name of the dataset folder inside the synthetic raw directory (the real one is feta_2.4).
+DATASET_NAME = "feta_test"
+
+# Header of the extended participants table; it ends with a tab, so the last column has no name.
+EXTENDED_HEADER = "participant_id\tPathology\tGestational age\tSRR quality rating\t"
+
+# The extended table of the synthetic cohort, one tuple per subject:
+# (id, Pathology, GA in weeks, SRR rating, free text, reconstruction, archive GA).
+# sub-004 has another pathology, sub-009 and sub-010 are listed but have no folder (like
+# FeTA's sub-081..090), sub-003 has a GA that differs from the archive table (like sub-006).
+COHORT: list[tuple[str, str, float, float, str, str, float]] = [
+    ("sub-001", "Neurotypical", 28.0, 3.0, "", "mial", 28.0),
+    ("sub-002", "Spina Bifida", 25.5, 2.33, "SB postop with heterotopia", "mial", 25.5),
+    ("sub-003", "Spina Bifida", 24.9, 1.0, "SB preop", "irtk", 22.9),
+    ("sub-004", "Pathological", 27.1, 3.0, "Unilateral VM", "irtk", 27.1),
+    ("sub-005", "Spina Bifida", 26.0, 2.0, "SB", "mial", 26.0),
+    ("sub-006", "Neurotypical", 30.1, 2.67, "", "irtk", 30.1),
+    ("sub-007", "Spina Bifida", 21.5, 1.67, "", "mial", 21.5),
+    ("sub-009", "Spina Bifida", 30.2, 2.0, "Testing data", "", 0.0),
+    ("sub-010", "Neurotypical", 21.2, 2.0, "Testing data", "", 0.0),
+]
+# The subject whose voxel grid is tilted in the synthetic archive.
+TILTED_SUBJECT = "sub-007"
+# Sidecar content of a FeTA T2w file: a trailing comma makes it invalid JSON, as in the real files.
+SIDECAR_WITH_TRAILING_COMMA = '{\n\t"Modality": "MR",\n\t"Manufacturer": "GE",\n}\n'
+
+
+def write_extended_table(
+    path: Path, cohort: list[tuple[str, str, float, float, str, str, float]]
+) -> None:
+    """Write the extended participants table in the real layout (tab at the end of every line)."""
+    lines = [EXTENDED_HEADER]
+    lines += [f"{i}\t{p}\t{ga}\t{srr}\t{text}" for i, p, ga, srr, text, _, _ in cohort]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_archive(raw_dir: Path) -> Path:
+    """Write a synthetic archive and its extended table; return the extended table's path.
+
+    Creates ``raw_dir/feta_test`` with the archive's own ``participants.tsv`` and, for every subject
+    of :data:`COHORT` with a reconstruction, a T2w/dseg pair plus a sidecar with a trailing comma.
+    """
+    dataset = raw_dir / DATASET_NAME
+    dataset.mkdir(parents=True)
+    archived = [row for row in COHORT if row[5]]
+    archive_lines = ["participant_id\tPathology\tGestational age"]
+    for subject, pathology, _, _, _, _, archive_ga in archived:
+        group = "Neurotypical" if pathology == "Neurotypical" else "Pathological"
+        archive_lines.append(f"{subject}\t{group}\t{archive_ga}")
+    (dataset / "participants.tsv").write_text("\n".join(archive_lines) + "\n", encoding="utf-8")
+    for subject, _, _, _, _, recon, _ in archived:
+        anat = dataset / subject / "anat"
+        anat.mkdir(parents=True)
+        tilt = 20.0 if subject == TILTED_SUBJECT else 0.0
+        write_scan(anat, f"{subject}_rec-{recon}", tilt_deg=tilt)
+        (anat / f"{subject}_rec-{recon}_T2w.json").write_text(SIDECAR_WITH_TRAILING_COMMA)
+    extended = raw_dir.parent / "participants.tsv"
+    write_extended_table(extended, COHORT)
+    return extended
+
+
+@pytest.fixture
+def archive(tmp_path: Path) -> tuple[Path, Path]:
+    """A synthetic archive: returns (raw_dir, path of the extended participants table)."""
+    raw_dir = tmp_path / "raw"
+    extended = write_archive(raw_dir)
+    return raw_dir, extended

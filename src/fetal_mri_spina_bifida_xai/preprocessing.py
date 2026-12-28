@@ -14,9 +14,11 @@ from pathlib import Path
 import nibabel as nib
 import numpy as np
 import numpy.typing as npt
+import pandas as pd
 from scipy import ndimage
 
 from .config import PreprocessingConfig
+from .labels import resolve_path
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,30 @@ def cache_key(image_path: Path) -> str:
         if name.endswith(suffix):
             return name[: -len(suffix)]
     return image_path.stem
+
+
+def records_from_labels(labels: pd.DataFrame, raw_dir: Path) -> list[Record]:
+    """List the volumes of a labels table, with paths resolved against ``raw_dir``.
+
+    Args:
+        labels: A labels table with ``image_path`` and ``seg_path`` columns, relative to
+            ``raw_dir``.
+        raw_dir: The ``paths.raw_dir`` of the config on this machine.
+
+    Returns:
+        One record per row, keyed by :func:`cache_key` of the image.
+
+    Raises:
+        ValueError: If a column is missing.
+    """
+    missing = [c for c in ("image_path", "seg_path") if c not in labels.columns]
+    if missing:
+        raise ValueError(f"labels table is missing columns: {missing}")
+    records = []
+    for image, seg in zip(labels["image_path"], labels["seg_path"], strict=True):
+        image_path = resolve_path(raw_dir, str(image))
+        records.append(Record(cache_key(image_path), image_path, resolve_path(raw_dir, str(seg))))
+    return records
 
 
 def load_volume(path: Path) -> nib.Nifti1Image:
