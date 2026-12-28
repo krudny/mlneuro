@@ -6,6 +6,7 @@ from typing import Any
 
 import nibabel as nib
 import numpy as np
+import pandas as pd
 import pytest
 import yaml
 
@@ -202,3 +203,39 @@ def archive(tmp_path: Path) -> tuple[Path, Path]:
     raw_dir = tmp_path / "raw"
     extended = write_archive(raw_dir)
     return raw_dir, extended
+
+
+# ------------------ labels tables ----------------
+
+# Subjects per (label, recon_method) in the synthetic labels table: the real cohort's counts
+# (31 neurotypical, 31 spina bifida; only 6 spina bifida subjects are irtk).
+STRATUM_COUNTS = {(0, "mial"): 15, (0, "irtk"): 16, (1, "mial"): 25, (1, "irtk"): 6}
+
+
+def make_labels_table(counts: dict[tuple[int, str], int] | None = None) -> pd.DataFrame:
+    """Build a labels table (the columns folds and features need) with known counts per stratum.
+
+    Gestational age cycles through 21..34 weeks and SRR quality through 1.0..3.0 in steps of 0.5,
+    so every stratum has a spread of both.
+
+    Args:
+        counts: Subjects per (label, recon_method); defaults to :data:`STRATUM_COUNTS`.
+
+    Returns:
+        One row per subject, ids ``sub-001``, ``sub-002``, ... in stratum order.
+    """
+    rows = []
+    for (label, method), count in (STRATUM_COUNTS if counts is None else counts).items():
+        for _ in range(count):
+            number = len(rows) + 1
+            rows.append(
+                {
+                    "subject_id": f"sub-{number:03d}",
+                    "label": label,
+                    "label_name": "spina_bifida" if label else "neurotypical",
+                    "recon_method": method,
+                    "gestational_age_weeks": 21.0 + (number * 3) % 14,
+                    "srr_quality": 1.0 + 0.5 * (number % 5),
+                }
+            )
+    return pd.DataFrame(rows)
