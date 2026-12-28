@@ -212,6 +212,12 @@ def archive(tmp_path: Path) -> tuple[Path, Path]:
 STRATUM_COUNTS = {(0, "mial"): 15, (0, "irtk"): 16, (1, "mial"): 25, (1, "irtk"): 6}
 
 
+def _scan_path(number: int, method: str, kind: str) -> str:
+    """The labels.csv-style path of a synthetic subject's scan."""
+    subject = f"sub-{number:03d}"
+    return f"{DATASET_NAME}/{subject}/anat/{subject}_rec-{method}_{kind}.nii.gz"
+
+
 def make_labels_table(counts: dict[tuple[int, str], int] | None = None) -> pd.DataFrame:
     """Build a labels table (the columns folds and features need) with known counts per stratum.
 
@@ -236,6 +242,32 @@ def make_labels_table(counts: dict[tuple[int, str], int] | None = None) -> pd.Da
                     "recon_method": method,
                     "gestational_age_weeks": 21.0 + (number * 3) % 14,
                     "srr_quality": 1.0 + 0.5 * (number % 5),
+                    "image_path": _scan_path(number, method, "T2w"),
+                    "seg_path": _scan_path(number, method, "dseg"),
                 }
             )
     return pd.DataFrame(rows)
+
+
+# ------------------ processed cache ----------------
+
+# Shape of the synthetic cached volumes (the real cache is 128 x 128 x 128).
+CACHE_SHAPE = (16, 16, 16)
+
+
+def write_cache(processed_dir: Path, labels: pd.DataFrame) -> None:
+    """Write a cache in the format of ``preprocess_to_cache`` for every row of a labels table.
+
+    The cached image of ``sub-NNN`` is constant and equal to NNN (exact in float16 up to 2048), so
+    a test can tell which subject a tensor came from; the mask is all ones.
+
+    Args:
+        processed_dir: Cache folder, created if missing.
+        labels: A table from :func:`make_labels_table`.
+    """
+    processed_dir.mkdir(parents=True, exist_ok=True)
+    for subject, path in zip(labels["subject_id"], labels["image_path"], strict=True):
+        key = Path(path).name.removesuffix(".nii.gz")
+        value = float(subject.removeprefix("sub-"))
+        np.save(processed_dir / f"{key}_image.npy", np.full(CACHE_SHAPE, value, dtype=np.float16))
+        np.save(processed_dir / f"{key}_mask.npy", np.ones(CACHE_SHAPE, dtype=np.uint8))

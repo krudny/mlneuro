@@ -18,7 +18,8 @@ dependencies = [
     "scipy>=1.18.1",
     "seaborn>=0.13.2",
     "simpleitk>=2.6.0",
-    "torch>=2.16.0",
+    # monai 1.6.2 does not import on torch 2.16 (torch.jit.interface was removed); lift the cap with a newer monai.
+    "torch>=2.15.0,<2.16",
 ]
 
 [project.scripts]

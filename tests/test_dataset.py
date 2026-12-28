@@ -1,0 +1,156 @@
+"""Tests for the cache-backed dataset and the fold helper."""
+
+import re
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import torch
+from pandas.testing import assert_frame_equal
+from torch.utils.data import DataLoader
+
+from fetal_mri_spina_bifida_xai.dataset import FetalMRIDataset, Item, get_fold
+from fetal_mri_spina_bifida_xai.splits import make_folds
+
+from .conftest import CACHE_SHAPE, make_labels_table, write_cache
+
+
+class TestFetalMRIDataset:
+    # ------------------ items ----------------
+
+    def test_an_item_has_the_documented_keys_shapes_and_dtypes(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 2, (1, "irtk"): 2})
+        write_cache(tmp_path, labels)
+
+        item = FetalMRIDataset(labels, tmp_path)[0]
+
+        assert sorted(item) == ["ga", "image", "label", "subject_id"]
+        assert item["image"].shape == (1, *CACHE_SHAPE)
+        assert item["image"].dtype == torch.float32
+        assert item["label"].dtype == torch.long
+        assert item["label"].shape == ()
+        assert isinstance(item["subject_id"], str)
+        assert isinstance(item["ga"], float)
+
+    def test_an_item_carries_the_values_of_its_own_row(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 2, (1, "irtk"): 2})
+        write_cache(tmp_path, labels)
+
+        item = FetalMRIDataset(labels, tmp_path)[2]
+
+        # The third row is sub-003, spina bifida; its cached image is filled with 3 and its age is
+        # 21 + (3 * 3) % 14 = 30 weeks.
+        assert item["subject_id"] == "sub-003"
+        assert item["label"].item() == 1
+        assert item["ga"] == 30.0
+        assert torch.equal(item["image"], torch.full((1, *CACHE_SHAPE), 3.0))
+
+    def test_the_dataset_has_one_item_per_row(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 3, (1, "irtk"): 2})
+        write_cache(tmp_path, labels)
+
+        assert len(FetalMRIDataset(labels, tmp_path)) == 5
+
+    def test_a_transform_is_applied_to_the_item(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 1})
+        write_cache(tmp_path, labels)
+
+        def double(item: Item) -> Item:
+            return {**item, "image": item["image"] * 2}
+
+        item = FetalMRIDataset(labels, tmp_path, transform=double)[0]
+
+        assert torch.equal(item["image"], torch.full((1, *CACHE_SHAPE), 2.0))
+
+    def test_a_batch_of_four_goes_through_a_dataloader(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 2, (1, "irtk"): 2})
+        write_cache(tmp_path, labels)
+
+        batch = next(iter(DataLoader(FetalMRIDataset(labels, tmp_path), batch_size=4)))
+
+        assert batch["image"].shape == (4, 1, *CACHE_SHAPE)
+        assert batch["image"].dtype == torch.float32
+        assert batch["label"].tolist() == [0, 0, 1, 1]
+        assert batch["subject_id"] == ["sub-001", "sub-002", "sub-003", "sub-004"]
+
+    # ------------------ errors ----------------
+
+    def test_a_missing_cache_file_is_reported_by_name(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 2})
+        write_cache(tmp_path, labels)
+        (tmp_path / "sub-002_rec-mial_T2w_image.npy").unlink()
+
+        with pytest.raises(
+            FileNotFoundError,
+            match=re.escape(
+                f"Cached image not found: {tmp_path / 'sub-002_rec-mial_T2w_image.npy'} (1 missing)"
+            ),
+        ):
+            FetalMRIDataset(labels, tmp_path)
+
+    def test_a_missing_column_is_named(self, tmp_path: Path) -> None:
+        labels = make_labels_table({(0, "mial"): 1}).drop(columns=["image_path"])
+
+        with pytest.raises(
+            ValueError, match=re.escape("labels table is missing columns: ['image_path']")
+        ):
+            FetalMRIDataset(labels, tmp_path)
+
+
+class TestGetFold:
+    # ------------------ split ----------------
+
+    def test_the_validation_rows_are_the_fold_and_the_training_rows_are_all_others(self) -> None:
+        labels = make_labels_table({(0, "mial"): 3, (1, "mial"): 3})
+        folds = pd.DataFrame(
+            {
+                "subject_id": labels["subject_id"].tolist() * 2,
+                "repeat": [0] * 6 + [1] * 6,
+                "fold": [0, 1, 0, 1, 0, 1, 1, 1, 1, 0, 0, 0],
+            }
+        )
+
+        train, validation = get_fold(labels, folds, fold=0, repeat=1)
+
+        # In repeat 1 the subjects of fold 0 are sub-004, sub-005 and sub-006.
+        assert validation["subject_id"].tolist() == ["sub-004", "sub-005", "sub-006"]
+        assert train["subject_id"].tolist() == ["sub-001", "sub-002", "sub-003"]
+        assert_frame_equal(validation, labels.iloc[3:].reset_index(drop=True))
+
+    def test_the_parts_of_a_real_split_never_share_a_subject_and_cover_everyone(self) -> None:
+        labels = make_labels_table()
+        folds = make_folds(labels, n_folds=5, n_repeats=1, seed=42)
+
+        train, validation = get_fold(labels, folds, fold=2, repeat=0)
+
+        assert set(train["subject_id"]).isdisjoint(validation["subject_id"])
+        assert sorted([*train["subject_id"], *validation["subject_id"]]) == sorted(
+            labels["subject_id"]
+        )
+
+    # ------------------ errors ----------------
+
+    @pytest.mark.parametrize(
+        ("fold", "repeat", "message"),
+        [
+            pytest.param(0, 5, "No folds for repeat 5", id="unknown-repeat"),
+            pytest.param(7, 0, "No fold 7 in repeat 0", id="unknown-fold"),
+        ],
+    )
+    def test_an_unknown_repeat_or_fold_is_rejected(
+        self, fold: int, repeat: int, message: str
+    ) -> None:
+        labels = make_labels_table({(0, "mial"): 2})
+        folds = pd.DataFrame({"subject_id": labels["subject_id"], "repeat": 0, "fold": [0, 1]})
+
+        with pytest.raises(ValueError, match=re.escape(message)):
+            get_fold(labels, folds, fold=fold, repeat=repeat)
+
+    def test_a_subject_without_a_fold_is_rejected(self) -> None:
+        labels = make_labels_table({(0, "mial"): 3})
+        folds = pd.DataFrame({"subject_id": ["sub-001", "sub-002"], "repeat": 0, "fold": [0, 1]})
+
+        with pytest.raises(
+            ValueError, match=re.escape("Subjects without a fold in repeat 0: ['sub-003']")
+        ):
+            get_fold(labels, folds, fold=0, repeat=0)
