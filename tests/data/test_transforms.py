@@ -2,14 +2,13 @@
 
 import pickle
 from pathlib import Path
-from typing import Any
 
 import pandas as pd
 import pytest
 import torch
 from torch.utils.data import DataLoader
 
-from fetal_mri_spina_bifida_xai.data.dataset import FetalMRIDataset
+from fetal_mri_spina_bifida_xai.data.dataset import FetalMRIDataset, Item
 from fetal_mri_spina_bifida_xai.data.transforms import eval_transforms, train_transforms
 
 from ..conftest import make_labels_table
@@ -19,7 +18,7 @@ from .conftest import write_cache
 SHAPE = (1, 16, 16, 16)
 
 
-def _item(seed: int = 0) -> dict[str, Any]:
+def _item(seed: int = 0) -> Item:
     generator = torch.Generator().manual_seed(seed)
     return {
         "image": torch.randn(SHAPE, generator=generator),

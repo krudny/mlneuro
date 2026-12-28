@@ -10,6 +10,7 @@ from pandas.testing import assert_frame_equal
 
 from fetal_mri_spina_bifida_xai.config import PROJECT_ROOT
 from fetal_mri_spina_bifida_xai.data.metadata import (
+    Diagnosis,
     Sidecar,
     apply_overrides,
     is_oblique,
@@ -121,29 +122,34 @@ class TestSurgeryStatus:
     # ------------------ mapping ----------------
 
     @pytest.mark.parametrize(
-        ("label_name", "free_text", "expected"),
+        ("diagnosis", "free_text", "expected"),
         [
-            pytest.param("neurotypical", "", "none", id="neurotypical"),
-            pytest.param("spina_bifida", "SB postop", "post", id="postop"),
+            pytest.param(Diagnosis.NEUROTYPICAL, "", "none", id="neurotypical"),
+            pytest.param(Diagnosis.SPINA_BIFIDA, "SB postop", "post", id="postop"),
             pytest.param(
-                "spina_bifida", "SB postop with heterotopia", "post", id="postop-with-heterotopia"
+                Diagnosis.SPINA_BIFIDA,
+                "SB postop with heterotopia",
+                "post",
+                id="postop-with-heterotopia",
             ),
             pytest.param(
-                "spina_bifida",
+                Diagnosis.SPINA_BIFIDA,
                 "SB postop with heterotopia (query vermis abnormality?)",
                 "post",
                 id="postop-with-query",
             ),
-            pytest.param("spina_bifida", "SB preop", "pre", id="preop"),
-            pytest.param("spina_bifida", "SB", "unknown", id="bare-SB-is-unknown"),
-            pytest.param("spina_bifida", "", "unknown", id="no-remark-is-unknown"),
-            pytest.param("spina_bifida", "Heterotopia", "unknown", id="other-remark-is-unknown"),
+            pytest.param(Diagnosis.SPINA_BIFIDA, "SB preop", "pre", id="preop"),
+            pytest.param(Diagnosis.SPINA_BIFIDA, "SB", "unknown", id="bare-SB-is-unknown"),
+            pytest.param(Diagnosis.SPINA_BIFIDA, "", "unknown", id="no-remark-is-unknown"),
+            pytest.param(
+                Diagnosis.SPINA_BIFIDA, "Heterotopia", "unknown", id="other-remark-is-unknown"
+            ),
         ],
     )
     def test_only_what_the_remark_states_is_used(
-        self, label_name: str, free_text: str, expected: str
+        self, diagnosis: Diagnosis, free_text: str, expected: str
     ) -> None:
-        assert surgery_status(label_name, free_text) == expected
+        assert surgery_status(diagnosis, free_text) == expected
 
 
 class TestReconMethod:

@@ -8,6 +8,7 @@ import csv
 import json
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 import numpy as np
@@ -16,23 +17,54 @@ import pandas as pd
 
 from .tables import require_columns
 
+
 # Values of the ``Pathology`` column of the extended participants table.
-SPINA_BIFIDA = "Spina Bifida"
-NEUROTYPICAL = "Neurotypical"
-LABEL_NAMES = {NEUROTYPICAL: "neurotypical", SPINA_BIFIDA: "spina_bifida"}
-LABEL_CODES = {NEUROTYPICAL: 0, SPINA_BIFIDA: 1}
+class Diagnosis(StrEnum):
+    """The two classes of the task; the value is the ``label_name`` column of labels.csv."""
+
+    NEUROTYPICAL = "neurotypical"
+    SPINA_BIFIDA = "spina_bifida"
+
+    @property
+    def code(self) -> int:
+        """The ``label`` column of labels.csv: 0 for neurotypical, 1 for spina bifida."""
+        return 0 if self is Diagnosis.NEUROTYPICAL else 1
+
+
+class SurgeryStatus(StrEnum):
+    """The values of the ``surgery_status`` column."""
+
+    NONE = "none"
+    PRE = "pre"
+    POST = "post"
+    UNKNOWN = "unknown"
+
+
+class ReconMethod(StrEnum):
+    """The two super-resolution reconstruction methods of FeTA, as named in the file names."""
+
+    MIAL = "mial"
+    IRTK = "irtk"
+
+
+# The ``Pathology`` values of the extended participants table that are classes of this project;
+# every other subject (``OTHER_PATHOLOGY``) is excluded.
+PATHOLOGY_TO_DIAGNOSIS = {
+    "Neurotypical": Diagnosis.NEUROTYPICAL,
+    "Spina Bifida": Diagnosis.SPINA_BIFIDA,
+}
+OTHER_PATHOLOGY = "Pathological"
 # Header of the free-text column: it has no name in the file (the header line ends with a tab).
 FREE_TEXT = "free_text"
-# Fields that configs/metadata_overrides.csv may change, and the values allowed for surgery_status.
+# Fields that configs/metadata_overrides.csv may change.
 OVERRIDABLE_FIELDS = ("gestational_age_weeks", "surgery_status", "manufacturer")
-SURGERY_STATUSES = ("none", "pre", "post", "unknown")
 OVERRIDE_COLUMNS = ["subject_id", "field", "value", "source"]
 _REQUIRED_COLUMNS = ("participant_id", "Pathology", "Gestational age")
-_RECON_PATTERN = re.compile(r"_rec-(mial|irtk)_")
+_RECON_PATTERN = re.compile(rf"_rec-({'|'.join(ReconMethod)})_")
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Sidecar:
     """A BIDS sidecar JSON file.
 
@@ -93,36 +125,36 @@ def read_participants(path: Path) -> pd.DataFrame:
     )
 
 
-def surgery_status(label_name: str, free_text: str) -> str:
+def surgery_status(diagnosis: Diagnosis, free_text: str) -> SurgeryStatus:
     """Map a subject's class and free-text remark to a surgery status.
 
     Only what the remark states is used: ``SB postop...`` is post-operative, ``SB preop...`` is
     pre-operative, and any other spina bifida subject (including a bare ``SB``) stays unknown.
 
     Args:
-        label_name: ``neurotypical`` or ``spina_bifida``.
+        diagnosis: The subject's class.
         free_text: The remark from the participants table, possibly empty.
 
     Returns:
-        ``none``, ``pre``, ``post`` or ``unknown``.
+        ``NONE`` for neurotypical subjects, otherwise ``POST``, ``PRE`` or ``UNKNOWN``.
     """
-    if label_name == LABEL_NAMES[NEUROTYPICAL]:
-        return "none"
+    if diagnosis is Diagnosis.NEUROTYPICAL:
+        return SurgeryStatus.NONE
     if free_text.startswith("SB postop"):
-        return "post"
+        return SurgeryStatus.POST
     if free_text.startswith("SB preop"):
-        return "pre"
-    return "unknown"
+        return SurgeryStatus.PRE
+    return SurgeryStatus.UNKNOWN
 
 
-def recon_method(image_name: str) -> str:
+def recon_method(image_name: str) -> ReconMethod:
     """Read the reconstruction method from a BIDS file name.
 
     Args:
         image_name: For example ``sub-001_rec-mial_T2w.nii.gz``.
 
     Returns:
-        ``mial`` or ``irtk``.
+        The method named in the file name.
 
     Raises:
         ValueError: If the name has no ``rec-mial`` or ``rec-irtk`` entity.
@@ -130,7 +162,7 @@ def recon_method(image_name: str) -> str:
     match = _RECON_PATTERN.search(image_name)
     if match is None:
         raise ValueError(f"Cannot read the reconstruction method from file name: {image_name}")
-    return match.group(1)
+    return ReconMethod(match.group(1))
 
 
 def is_oblique(affine: npt.NDArray[np.floating], tolerance_deg: float = 1.0) -> bool:
@@ -230,9 +262,10 @@ def apply_overrides(table: pd.DataFrame, overrides: pd.DataFrame) -> pd.DataFram
         position = result.index[(result["subject_id"] == subject).to_numpy()]
         if len(position) == 0:
             raise ValueError(f"Override for {subject} but it is not in the labels table")
-        if name == "surgery_status" and value not in SURGERY_STATUSES:
+        if name == "surgery_status" and value not in set(SurgeryStatus):
             raise ValueError(
-                f"Invalid surgery_status '{value}' for {subject}; allowed: {list(SURGERY_STATUSES)}"
+                f"Invalid surgery_status '{value}' for {subject}; "
+                f"allowed: {[status.value for status in SurgeryStatus]}"
             )
         if name == "gestational_age_weeks":
             try:

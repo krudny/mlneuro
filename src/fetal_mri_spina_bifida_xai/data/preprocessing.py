@@ -36,10 +36,14 @@ def load_volume(path: Path) -> nib.Nifti1Image:
 
     Raises:
         FileNotFoundError: If ``path`` does not exist; the message names it.
+        ValueError: If the file is not a NIfTI image.
     """
     if not path.is_file():
         raise FileNotFoundError(f"Image file not found: {path}")
-    return nib.load(path)  # pyright: ignore[reportReturnType]
+    image = nib.load(path)
+    if not isinstance(image, nib.Nifti1Image):
+        raise ValueError(f"{path} is not a NIfTI image")
+    return image
 
 
 def reorient_ras(image: nib.Nifti1Image) -> nib.Nifti1Image:
@@ -51,7 +55,8 @@ def reorient_ras(image: nib.Nifti1Image) -> nib.Nifti1Image:
     Returns:
         The image whose array axes run towards right, anterior, superior.
     """
-    return nib.as_closest_canonical(image)  # pyright: ignore[reportReturnType]
+    orientation = nib.orientations.io_orientation(image.header.get_best_affine())
+    return image.as_reoriented(orientation.tolist())
 
 
 def brain_bbox(mask: Array, spacing: Sequence[float], margin_mm: float) -> Slices:
@@ -200,7 +205,7 @@ def preprocess_volume(
             f"Image {image_path} has shape {image.shape} but segmentation {seg_path} "
             f"has shape {seg.shape}"
         )
-    spacing = [float(z) for z in image.header.get_zooms()[:3]]  # pyright: ignore[reportAttributeAccessIssue]
+    spacing = [float(z) for z in image.header.get_zooms()[:3]]
     image_data = np.asanyarray(image.dataobj, dtype=np.float32)
     mask_data = (np.asanyarray(seg.dataobj) > 0).astype(np.float32)
 

@@ -1,7 +1,7 @@
 [project]
 name = "fetal-mri-spina-bifida-xai"
 version = "0.1.0"
-description = "Add your description here"
+description = "Explainable 3D classification of neurotypical vs spina bifida fetal brain MRI (FeTA), with confounder analysis"
 readme = "README.md"
 authors = [
     { name = "dmarek03", email = "domarek@student.agh.edu.pl" }
@@ -44,8 +44,9 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+filterwarnings = ["error"]
 markers = [
-    "slow: trains or runs a model; deselect with -m \"not slow\"",
+    "slow: trains a model or starts worker processes; deselect with -m \"not slow\"",
     "real_data: needs the FeTA archive in data/raw (skipped when it is missing)",
 ]
 
@@ -54,6 +55,8 @@ source = ["fetal_mri_spina_bifida_xai"]
 branch = true
 
 [tool.coverage.report]
+show_missing = true
+fail_under = 95
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
@@ -62,9 +65,9 @@ exclude_also = [
 
 [tool.pyright]
 include = ["src", "tests"]
-# basic, not standard: torch, monai and SimpleITK are only partly typed, so a stricter mode would
-# report their gaps instead of our mistakes.
-typeCheckingMode = "basic"
+# standard: passes without a single type-ignore comment or cast; the untyped MONAI surface is
+# wrapped in transforms.py.
+typeCheckingMode = "standard"
 pythonVersion = "3.12"
 
 [tool.ruff]
@@ -84,6 +87,12 @@ select = [
     "NPY",  # NumPy-specific rules (legacy np.random API and friends)
     "D",    # pydocstyle (Google convention)
     "RUF",  # Ruff-specific rules
+    "PTH",  # use pathlib
+    "PT",   # pytest style
+    "PERF", # performance anti-patterns
+    "ARG",  # unused arguments
+    "TC",   # imports only needed for typing
+    "RET",  # return statements
 ]
 
 [tool.ruff.lint.pydocstyle]

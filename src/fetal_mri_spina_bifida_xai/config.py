@@ -11,7 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "default.yaml"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PathsConfig:
     """Locations of inputs and generated output, all absolute after loading."""
 
@@ -25,7 +25,7 @@ class PathsConfig:
     reports_dir: Path
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PreprocessingConfig:
     """Settings of the preprocessing pipeline.
 
@@ -42,7 +42,7 @@ class PreprocessingConfig:
     clip_percentiles: tuple[float, float]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CVConfig:
     """Cross-validation settings: ``n_folds`` folds, repeated ``n_repeats`` times."""
 
@@ -50,7 +50,7 @@ class CVConfig:
     n_repeats: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Config:
     """The whole configuration."""
 

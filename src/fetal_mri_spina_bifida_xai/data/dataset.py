@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 import numpy as np
 import pandas as pd
@@ -13,7 +13,21 @@ from ..config import PreprocessingConfig
 from .cache import cache_paths, config_fingerprint, read_cache_fingerprint
 from .tables import require_columns
 
-Item = dict[str, Any]
+
+class Item(TypedDict):
+    """One dataset item, as the contract documents it.
+
+    Attributes:
+        image: The cached, masked and z-scored volume, float32, shape ``[1, D, H, W]``.
+        label: The class, 0 neurotypical or 1 spina bifida (a scalar long tensor).
+        subject_id: The subject, for example ``sub-001``.
+        ga: Gestational age in weeks.
+    """
+
+    image: torch.Tensor
+    label: torch.Tensor
+    subject_id: str
+    ga: float
 
 
 class FetalMRIDataset(Dataset[Item]):

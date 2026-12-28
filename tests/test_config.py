@@ -56,7 +56,7 @@ class TestLoadConfig:
         config = load_config(write_config(config_dict))
 
         with pytest.raises(AttributeError, match="cannot assign to field 'seed'"):
-            config.seed = 1  # pyright: ignore[reportAttributeAccessIssue]
+            config.__setattr__("seed", 1)
 
     def test_relative_paths_default_to_the_repository_root(
         self, write_config: Callable[[dict[str, Any]], Path], config_dict: dict[str, Any]

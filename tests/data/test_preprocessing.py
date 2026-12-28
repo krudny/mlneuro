@@ -37,6 +37,15 @@ class TestLoadVolume:
         with pytest.raises(FileNotFoundError, match=re.escape(f"Image file not found: {missing}")):
             load_volume(missing)
 
+    def test_a_file_that_is_not_a_nifti_image_is_rejected(self, tmp_path: Path) -> None:
+        path = tmp_path / "scan.mgz"
+        nib.save(
+            nib.Nifti1Image(np.zeros((2, 2, 2), dtype=np.float32), np.eye(4)), path
+        )  # saved as MGH
+
+        with pytest.raises(ValueError, match=re.escape(f"{path} is not a NIfTI image")):
+            load_volume(path)
+
 
 class TestReorientRas:
     # ------------------ orientation ----------------

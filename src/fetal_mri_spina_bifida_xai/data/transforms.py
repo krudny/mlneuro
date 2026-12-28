@@ -16,8 +16,10 @@ from monai.transforms.spatial.dictionary import RandAffined, RandFlipd
 from monai.transforms.utility.dictionary import EnsureTyped
 from torch.utils.data import get_worker_info
 
+from .dataset import Item
+
 # A dictionary transform as the dataset uses it: an item in, an item out.
-ItemTransform = Callable[[dict[str, Any]], dict[str, Any]]
+ItemTransform = Callable[[Item], Item]
 
 # Head pose is not aligned in the cache: the principal axes of the 62 brain masks are tilted from
 # the array axes by 17 degrees on average (90th percentile 29, maximum 43; measured on the cached
@@ -76,7 +78,7 @@ class TrainTransform:
             ]
         )
 
-    def __call__(self, item: dict[str, Any]) -> dict[str, Any]:
+    def __call__(self, item: Item) -> Item:
         """Augment one item.
 
         Args:
@@ -122,6 +124,6 @@ def _as_item_transform(pipeline: Any) -> ItemTransform:
     return pipeline
 
 
-def _as_item(result: Any) -> dict[str, Any]:
+def _as_item(result: Any) -> Item:
     """View the result of a MONAI ``Compose`` call as the item dictionary it is."""
     return result

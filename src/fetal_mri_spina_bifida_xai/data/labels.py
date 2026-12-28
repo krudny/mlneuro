@@ -9,20 +9,20 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-import nibabel as nib
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
 from .metadata import (
-    LABEL_CODES,
-    LABEL_NAMES,
+    OTHER_PATHOLOGY,
+    PATHOLOGY_TO_DIAGNOSIS,
     apply_overrides,
     is_oblique,
     read_sidecar,
     recon_method,
     surgery_status,
 )
+from .preprocessing import load_volume
 from .tables import require_columns
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ LABEL_COLUMNS = [
 OBLIQUE_FLAG = "oblique_affine"
 
 
-@dataclass
+@dataclass(slots=True)
 class LabelsResult:
     """The labels table together with what was left out and why.
 
@@ -163,7 +163,7 @@ def build_labels(
     if participants["participant_id"].duplicated().any():
         duplicated = participants.loc[participants["participant_id"].duplicated(), "participant_id"]
         raise ValueError(f"Duplicate participant ids: {sorted(duplicated)}")
-    unknown = set(participants["pathology"]) - {"Pathological", *LABEL_NAMES}
+    unknown = set(participants["pathology"]) - {OTHER_PATHOLOGY, *PATHOLOGY_TO_DIAGNOSIS}
     if unknown:
         raise ValueError(f"Unknown Pathology values: {sorted(unknown)}")
     archive = {} if archive_ga is None else archive_ga.set_index("participant_id")
@@ -174,7 +174,8 @@ def build_labels(
     for person in participants.sort_values("participant_id").to_dict("records"):
         subject = str(person["participant_id"])
         in_archive = (dataset_dir / subject).is_dir()
-        if person["pathology"] not in LABEL_NAMES:
+        diagnosis = PATHOLOGY_TO_DIAGNOSIS.get(str(person["pathology"]))
+        if diagnosis is None:
             if in_archive:
                 result.excluded_other_pathology.append(subject)
             continue
@@ -185,20 +186,19 @@ def build_labels(
         sidecar = read_sidecar(image.with_name(image.name.removesuffix(".nii.gz") + ".json"))
         if sidecar.repaired:
             result.repaired_sidecars.append(subject)
-        label_name = LABEL_NAMES[str(person["pathology"])]
         ga = float(person["gestational_age_weeks"])
         rows.append(
             {
                 "subject_id": subject,
-                "label": LABEL_CODES[str(person["pathology"])],
-                "label_name": label_name,
+                "label": diagnosis.code,
+                "label_name": diagnosis.value,
                 "gestational_age_weeks": ga,
                 "ga_conflict": subject in archive_values and archive_values[subject] != ga,
                 "srr_quality": float(person["srr_quality"]),
-                "recon_method": recon_method(image.name),
+                "recon_method": recon_method(image.name).value,
                 "manufacturer": str(sidecar.data.get("Manufacturer", "")),
                 "pathology_detail": str(person["free_text"]),
-                "surgery_status": surgery_status(label_name, str(person["free_text"])),
+                "surgery_status": surgery_status(diagnosis, str(person["free_text"])).value,
                 "image_path": image.relative_to(raw_dir).as_posix(),
                 "seg_path": seg.relative_to(raw_dir).as_posix(),
                 "qc_flag": OBLIQUE_FLAG if is_oblique(_affine(image)) else "",
@@ -234,4 +234,4 @@ def _find_files(dataset_dir: Path, subject: str) -> tuple[Path, Path]:
 
 def _affine(image: Path) -> npt.NDArray[np.floating]:
     """Read the affine from a NIfTI header without loading the data."""
-    return nib.load(image).affine  # pyright: ignore[reportAttributeAccessIssue]
+    return np.asarray(load_volume(image).header.get_best_affine())
