@@ -136,11 +136,15 @@ def read_cache_fingerprint(paths: CachePaths) -> str | None:
         paths: The cache files of the volume.
 
     Returns:
-        The stored fingerprint, or None if the meta file is missing or unreadable.
+        The stored fingerprint, or None if the meta file is missing or damaged in any way (not
+        readable, not text, not JSON, not an object, no fingerprint): a volume without a fingerprint
+        is simply rebuilt.
     """
     try:
         return str(json.loads(paths.meta.read_text())["fingerprint"])
-    except (FileNotFoundError, json.JSONDecodeError, KeyError):
+    # JSONDecodeError and UnicodeDecodeError are ValueErrors; valid JSON that is not an object
+    # (``[]``, ``null``) fails the lookup with a TypeError.
+    except (OSError, ValueError, TypeError, KeyError):
         return None
 
 

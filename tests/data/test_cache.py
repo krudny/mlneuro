@@ -31,6 +31,16 @@ from ..conftest import (
     write_scan,
 )
 
+# Contents of a meta file that must be treated as "no fingerprint": not JSON, JSON without the key,
+# JSON that is not an object, and bytes that are not even text.
+DAMAGED_META = [
+    pytest.param(b"{not json", id="corrupt-json"),
+    pytest.param(b"{}", id="no-fingerprint-key"),
+    pytest.param(b"[]", id="json-list"),
+    pytest.param(b"null", id="json-null"),
+    pytest.param(b"\xff\xfe\x00\x80garbage", id="binary-garbage"),
+]
+
 
 class TestCachePaths:
     # ------------------ names ----------------
@@ -199,19 +209,28 @@ class TestCacheFingerprint:
     def test_a_missing_meta_file_gives_no_fingerprint(self, tmp_path: Path) -> None:
         assert read_cache_fingerprint(cache_paths(tmp_path, "k.nii.gz")) is None
 
-    @pytest.mark.parametrize(
-        "content",
-        [
-            pytest.param("{not json", id="corrupt-json"),
-            pytest.param("{}", id="no-fingerprint-key"),
-        ],
-    )
-    def test_an_unreadable_meta_file_gives_no_fingerprint(
-        self, tmp_path: Path, content: str
-    ) -> None:
-        (tmp_path / "k_meta.json").write_text(content)
+    @pytest.mark.parametrize("content", DAMAGED_META)
+    def test_a_damaged_meta_file_gives_no_fingerprint(self, tmp_path: Path, content: bytes) -> None:
+        (tmp_path / "k_meta.json").write_bytes(content)
 
         assert read_cache_fingerprint(cache_paths(tmp_path, "k.nii.gz")) is None
+
+    @pytest.mark.parametrize("content", DAMAGED_META)
+    def test_a_volume_with_a_damaged_meta_file_is_processed_again(
+        self, tmp_path: Path, content: bytes
+    ) -> None:
+        scan = write_scan(tmp_path, "sub-001")
+        out_dir = tmp_path / "processed"
+        record = Record(scan.image, scan.seg)
+        preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
+        cache_paths(out_dir, scan.image).meta.write_bytes(content)
+
+        outcome = preprocess_to_cache(record, out_dir, SYNTHETIC_PREPROCESSING)
+
+        assert outcome is Outcome.PROCESSED
+        assert read_cache_fingerprint(cache_paths(out_dir, scan.image)) == config_fingerprint(
+            SYNTHETIC_PREPROCESSING
+        )
 
 
 class TestPreprocessAll:

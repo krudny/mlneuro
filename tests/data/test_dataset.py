@@ -118,6 +118,24 @@ class TestFetalMRIDataset:
         with pytest.raises(ValueError, match=re.escape("(stored None, configured")):
             FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(b"[]", id="json-list"),
+            pytest.param(b"null", id="json-null"),
+            pytest.param(b"\xff\xfe\x00\x80garbage", id="binary-garbage"),
+        ],
+    )
+    def test_a_damaged_meta_file_is_rejected_with_the_advice_to_rerun_preprocess(
+        self, tmp_path: Path, content: bytes
+    ) -> None:
+        labels = make_labels_table({(0, "mial"): 1})
+        write_cache(tmp_path, labels)
+        (tmp_path / "sub-001_rec-mial_T2w_meta.json").write_bytes(content)
+
+        with pytest.raises(ValueError, match=re.escape("rerun `fmri preprocess`")):
+            FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)
+
     def test_an_array_of_the_wrong_shape_is_rejected_when_it_is_loaded(
         self, tmp_path: Path
     ) -> None:
