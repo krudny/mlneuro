@@ -169,3 +169,42 @@ class TestLoadConfig:
 
         with pytest.raises(ValueError, match=re.escape(message)):
             load_config(write_config(config_dict))
+
+    @pytest.mark.parametrize(
+        ("section", "key", "value", "message"),
+        [
+            pytest.param(None, "seed", True, "'seed' must be an integer, got True", id="bool-seed"),
+            pytest.param(None, "seed", "42", "'seed' must be an integer, got '42'", id="text-seed"),
+            pytest.param(
+                "cv", "n_folds", "5", "'n_folds' must be an integer, got '5'", id="text-folds"
+            ),
+            pytest.param(
+                "cv",
+                "n_repeats",
+                2.5,
+                "'n_repeats' must be an integer, got 2.5",
+                id="float-repeats",
+            ),
+            pytest.param(
+                "preprocessing",
+                "target_shape",
+                [64, 64, 64.5],
+                "'target_shape' must be an integer, got 64.5",
+                id="float-shape",
+            ),
+        ],
+    )
+    def test_a_value_that_is_not_an_integer_is_rejected_even_if_it_converts(
+        self,
+        write_config: Callable[[dict[str, Any]], Path],
+        config_dict: dict[str, Any],
+        section: str | None,
+        key: str,
+        value: Any,
+        message: str,
+    ) -> None:
+        target = config_dict if section is None else config_dict[section]
+        target[key] = value
+
+        with pytest.raises(ValueError, match=re.escape(message)):
+            load_config(write_config(config_dict))

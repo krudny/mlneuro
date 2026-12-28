@@ -87,15 +87,17 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH, root: Path | None = None) -> C
     cv = _section(top["cv"], "cv", set(CVConfig.__dataclass_fields__))
 
     config = Config(
-        seed=int(top["seed"]),
+        seed=_int(top["seed"], "seed"),
         paths=PathsConfig(**{key: base / str(value) for key, value in paths.items()}),
         preprocessing=PreprocessingConfig(
-            target_spacing_mm=_triple(prep["target_spacing_mm"], float, "target_spacing_mm"),
-            target_shape=_triple(prep["target_shape"], int, "target_shape"),
+            target_spacing_mm=_float_triple(prep["target_spacing_mm"], "target_spacing_mm"),
+            target_shape=_int_triple(prep["target_shape"], "target_shape"),
             bbox_margin_mm=float(prep["bbox_margin_mm"]),
             clip_percentiles=_pair(prep["clip_percentiles"], "clip_percentiles"),
         ),
-        cv=CVConfig(n_folds=int(cv["n_folds"]), n_repeats=int(cv["n_repeats"])),
+        cv=CVConfig(
+            n_folds=_int(cv["n_folds"], "n_folds"), n_repeats=_int(cv["n_repeats"], "n_repeats")
+        ),
     )
     _validate(config)
     return config
@@ -114,11 +116,26 @@ def _section(value: Any, name: str, expected: set[str]) -> dict[str, Any]:
     return value
 
 
-def _triple[T: (int, float)](value: Any, kind: type[T], name: str) -> tuple[T, T, T]:
-    """Convert a three-element list to a tuple of ``kind``."""
+def _int(value: Any, name: str) -> int:
+    """Return ``value`` if it is an integer; ``bool`` and strings are not."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"'{name}' must be an integer, got {value!r}")
+    return value
+
+
+def _int_triple(value: Any, name: str) -> tuple[int, int, int]:
+    """Convert a three-element list of integers to a tuple."""
     if not isinstance(value, list) or len(value) != 3:
         raise ValueError(f"'{name}' must be a list of 3 numbers")
-    a, b, c = (kind(item) for item in value)
+    a, b, c = (_int(item, name) for item in value)
+    return a, b, c
+
+
+def _float_triple(value: Any, name: str) -> tuple[float, float, float]:
+    """Convert a three-element list to a tuple of floats."""
+    if not isinstance(value, list) or len(value) != 3:
+        raise ValueError(f"'{name}' must be a list of 3 numbers")
+    a, b, c = (float(item) for item in value)
     return a, b, c
 
 
