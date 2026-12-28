@@ -16,6 +16,7 @@ from fetal_mri_spina_bifida_xai.labels import (
     build_labels,
     find_dataset_dir,
     is_oblique,
+    read_labels,
     read_overrides,
     read_participants,
     read_sidecar,
@@ -641,3 +642,62 @@ class TestBuildLabelsWithOverrides:
 
         row = table.loc[table["subject_id"] == "sub-003"].iloc[0]
         assert (row["gestational_age_weeks"], row["ga_conflict"]) == (22.9, True)
+
+
+class TestReadLabels:
+    # ------------------ types and empty cells ----------------
+
+    def test_a_written_table_is_read_back_unchanged_with_empty_text_kept_empty(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "labels.csv"
+        EXPECTED.to_csv(path, index=False)
+
+        table = read_labels(path)
+
+        assert_frame_equal(table, EXPECTED)
+        assert table["qc_flag"].tolist() == ["", "", "", "", "", "oblique_affine"]
+        assert table["pathology_detail"].tolist()[0] == ""
+
+    def test_the_typed_columns_have_their_types(self, tmp_path: Path) -> None:
+        path = tmp_path / "labels.csv"
+        EXPECTED.to_csv(path, index=False)
+
+        table = read_labels(path)
+
+        assert [str(table[c].dtype) for c in ("label", "gestational_age_weeks", "srr_quality")] == [
+            "int64",
+            "float64",
+            "float64",
+        ]
+        assert [str(table["ga_conflict"].dtype), table["ga_conflict"].tolist()[2]] == ["bool", True]
+
+    def test_an_empty_rating_becomes_nan(self, tmp_path: Path) -> None:
+        path = tmp_path / "labels.csv"
+        EXPECTED.assign(srr_quality="").to_csv(path, index=False)
+
+        assert read_labels(path)["srr_quality"].isna().tolist() == [True] * 6
+
+    # ------------------ errors ----------------
+
+    def test_a_missing_file_is_reported_by_path(self, tmp_path: Path) -> None:
+        missing = tmp_path / "labels.csv"
+
+        with pytest.raises(FileNotFoundError, match=re.escape(f"Labels file not found: {missing}")):
+            read_labels(missing)
+
+    def test_a_missing_column_is_named(self, tmp_path: Path) -> None:
+        path = tmp_path / "labels.csv"
+        EXPECTED.drop(columns=["qc_flag"]).to_csv(path, index=False)
+
+        with pytest.raises(ValueError, match=re.escape(f"{path} is missing columns: ['qc_flag']")):
+            read_labels(path)
+
+    def test_a_conflict_flag_that_is_not_a_boolean_is_rejected(self, tmp_path: Path) -> None:
+        path = tmp_path / "labels.csv"
+        EXPECTED.assign(ga_conflict="yes").to_csv(path, index=False)
+
+        with pytest.raises(
+            ValueError, match=re.escape("ga_conflict must be True or False, got ['yes']")
+        ):
+            read_labels(path)

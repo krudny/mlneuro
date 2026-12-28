@@ -64,7 +64,8 @@ Jupyter or run `uv run jupyter nbconvert --to notebook --execute notebooks/01_ed
 | `image_path`, `seg_path` | POSIX paths **relative to `paths.raw_dir`**; `labels.resolve_path(raw_dir, p)` resolves them |
 | `qc_flag` | `oblique_affine` if the voxel grid is tilted more than 1 degree, else empty. It describes the **scanner geometry** (the affine), not the pose of the head in the image |
 
-Read it with `pd.read_csv(path, keep_default_na=False)` so that empty text stays `""`.
+Read it with `labels.read_labels(path)`: empty text cells stay `""` (never NaN) and `label`,
+`gestational_age_weeks`, `srr_quality` and `ga_conflict` get their numeric and boolean types.
 
 ### `data/folds.csv`: `subject_id, repeat, fold`
 

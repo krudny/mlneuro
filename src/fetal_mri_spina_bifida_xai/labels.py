@@ -8,6 +8,7 @@ and label values used here were read from the real files and are recorded in ``d
 import csv
 import json
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -137,6 +138,39 @@ def read_participants(path: Path) -> pd.DataFrame:
             "free_text": [r.get(FREE_TEXT, "") for r in records],
         }
     )
+
+
+def read_labels(path: Path) -> pd.DataFrame:
+    """Read ``labels.csv`` with empty cells kept as empty strings and typed columns converted.
+
+    Args:
+        path: The labels file written by ``prepare_labels.py``.
+
+    Returns:
+        The table with ``label`` as int, ``gestational_age_weeks`` and ``srr_quality`` as float
+        (an empty rating becomes NaN), ``ga_conflict`` as bool, and every other column as text
+        where an empty cell is ``""`` (never NaN).
+
+    Raises:
+        FileNotFoundError: If ``path`` does not exist.
+        ValueError: If a column of :data:`LABEL_COLUMNS` is missing or a ``ga_conflict`` cell is
+            neither ``True`` nor ``False``.
+    """
+    if not path.is_file():
+        raise FileNotFoundError(f"Labels file not found: {path}")
+    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    missing = [c for c in LABEL_COLUMNS if c not in frame.columns]
+    if missing:
+        raise ValueError(f"{path} is missing columns: {missing}")
+    flags = frame["ga_conflict"].tolist()
+    invalid = sorted({f for f in flags if f not in ("True", "False")})
+    if invalid:
+        raise ValueError(f"{path}: ga_conflict must be True or False, got {invalid}")
+    frame["label"] = [int(v) for v in frame["label"]]
+    frame["gestational_age_weeks"] = [float(v) for v in frame["gestational_age_weeks"]]
+    frame["srr_quality"] = [float(v) if v else math.nan for v in frame["srr_quality"]]
+    frame["ga_conflict"] = [f == "True" for f in flags]
+    return frame
 
 
 def surgery_status(label_name: str, free_text: str) -> str:

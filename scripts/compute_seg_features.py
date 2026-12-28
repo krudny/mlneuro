@@ -4,10 +4,9 @@ import argparse
 import logging
 from pathlib import Path
 
-import pandas as pd
-
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
 from fetal_mri_spina_bifida_xai.features import compute_features
+from fetal_mri_spina_bifida_xai.labels import read_labels
 from fetal_mri_spina_bifida_xai.viz import save_boxplots_by_class
 
 
@@ -19,7 +18,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     config = load_config(args.config)
-    labels = pd.read_csv(config.paths.labels_csv, keep_default_na=False)
+    labels = read_labels(config.paths.labels_csv)
     features = compute_features(labels, config.paths.raw_dir)
     features.to_csv(config.paths.features_csv, index=False)
 

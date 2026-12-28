@@ -5,9 +5,9 @@ import logging
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
+from fetal_mri_spina_bifida_xai.labels import read_labels
 from fetal_mri_spina_bifida_xai.preprocessing import cache_key
 from fetal_mri_spina_bifida_xai.viz import save_qc_montage
 
@@ -21,7 +21,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     config = load_config(args.config)
-    labels = pd.read_csv(config.paths.labels_csv)
+    labels = read_labels(config.paths.labels_csv)
     rng = np.random.default_rng(config.seed)
     for name, group in labels.groupby("label_name"):
         chosen = group.iloc[np.sort(rng.choice(len(group), min(args.per_class, len(group)), False))]

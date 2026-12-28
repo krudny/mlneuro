@@ -5,9 +5,8 @@ import logging
 import sys
 from pathlib import Path
 
-import pandas as pd
-
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
+from fetal_mri_spina_bifida_xai.labels import read_labels
 from fetal_mri_spina_bifida_xai.preprocessing import preprocess_all, records_from_labels
 
 
@@ -23,7 +22,7 @@ def main() -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     config = load_config(args.config)
-    labels = pd.read_csv(config.paths.labels_csv)
+    labels = read_labels(config.paths.labels_csv)
     records = records_from_labels(labels, config.paths.raw_dir)
     report = preprocess_all(records, config.paths.processed_dir, config.preprocessing)
 
