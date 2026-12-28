@@ -1,0 +1,24 @@
+# Single source of paths and pipeline settings. Paths are relative to the repository root.
+seed: 42  # the one global seed: folds, augmentation, anything random
+
+paths:
+  raw_dir: data/raw
+  participants_tsv: data/participants.tsv
+  metadata_overrides: configs/metadata_overrides.csv  # tracked; answers to open data questions
+  processed_dir: data/processed
+  labels_csv: data/labels.csv
+  folds_csv: data/folds.csv
+  features_csv: data/features.csv
+  reports_dir: reports
+
+preprocessing:
+  # Provisional until Phase 0 shows the real voxel sizes: 1 mm keeps a fetal head (<= ~100 mm)
+  # inside 128 voxels with room for the margin.
+  target_spacing_mm: [1.0, 1.0, 1.0]
+  target_shape: [128, 128, 128]
+  bbox_margin_mm: 5.0  # margin added around the brain bounding box before resampling
+  clip_percentiles: [0.5, 99.5]  # computed inside the brain mask
+
+cv:
+  n_folds: 5
+  n_repeats: 3

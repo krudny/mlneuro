@@ -1,0 +1,232 @@
+"""Array operations of the preprocessing pipeline and the pipeline itself for one volume.
+
+The segmentation is used only to find the brain (voxels > 0): its bounding box and the mask inside
+which intensities are normalised. Its tissue labels never reach the image.
+"""
+
+import logging
+import math
+import zlib
+from collections.abc import Sequence
+from pathlib import Path
+
+import nibabel as nib
+import numpy as np
+import numpy.typing as npt
+from nibabel.filebasedimages import ImageFileError
+from scipy import ndimage
+
+from ..config import PreprocessingConfig
+
+logger = logging.getLogger(__name__)
+
+
+Array = npt.NDArray[np.floating] | npt.NDArray[np.integer] | npt.NDArray[np.bool_]
+
+
+Slices = tuple[slice, slice, slice]
+
+
+def load_volume(path: Path) -> nib.Nifti1Image:
+    """Load a NIfTI file.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        The image, not yet reoriented.
+
+    Raises:
+        FileNotFoundError: If ``path`` does not exist; the message names it.
+        ValueError: If the file is not a NIfTI image or is corrupt or truncated (the original
+            error is the ``__cause__``). The data is read once to find out, because nibabel
+            would otherwise only fail later, when the array is first used.
+    """
+    if not path.is_file():
+        raise FileNotFoundError(f"Image file not found: {path}")
+    try:
+        image = nib.load(path)
+        if not isinstance(image, nib.Nifti1Image):
+            raise ValueError(f"{path} is not a NIfTI image")
+        np.asanyarray(image.dataobj)
+    except (ImageFileError, OSError, EOFError, zlib.error) as error:
+        raise ValueError(f"Cannot read {path} as a NIfTI image: {error}") from error
+    return image
+
+
+def reorient_ras(image: nib.Nifti1Image) -> nib.Nifti1Image:
+    """Reorient an image to the closest RAS+ orientation (axes flipped or swapped, no resampling).
+
+    Args:
+        image: Image in any orientation.
+
+    Returns:
+        The image whose array axes run towards right, anterior, superior.
+    """
+    orientation = nib.orientations.io_orientation(image.header.get_best_affine())
+    return image.as_reoriented(orientation.tolist())
+
+
+def brain_bbox(mask: Array, spacing: Sequence[float], margin_mm: float) -> Slices:
+    """Bounding box of the non-zero voxels of a mask, grown by a margin and clipped to the array.
+
+    Args:
+        mask: 3D array; voxels > 0 are brain.
+        spacing: Voxel size per axis in mm.
+        margin_mm: Margin added on every side, rounded up to whole voxels per axis.
+
+    Returns:
+        One slice per axis.
+
+    Raises:
+        ValueError: If the mask has no foreground voxel.
+    """
+    foreground = np.argwhere(np.asarray(mask) > 0)
+    if foreground.size == 0:
+        raise ValueError("Segmentation has no foreground voxel, cannot locate the brain")
+    low, high = foreground.min(axis=0), foreground.max(axis=0)
+    slices: list[slice] = []
+    for axis in range(3):
+        margin = math.ceil(margin_mm / spacing[axis])
+        start = max(int(low[axis]) - margin, 0)
+        stop = min(int(high[axis]) + margin + 1, mask.shape[axis])
+        slices.append(slice(start, stop))
+    return slices[0], slices[1], slices[2]
+
+
+def resample(
+    volume: Array, spacing: Sequence[float], target_spacing: Sequence[float], order: int
+) -> npt.NDArray[np.float32]:
+    """Resample a volume to a new voxel size; the physical extent is kept.
+
+    Args:
+        volume: 3D array.
+        spacing: Current voxel size per axis in mm.
+        target_spacing: Wanted voxel size per axis in mm.
+        order: Spline order: 1 (linear) for intensities, 0 (nearest) for masks.
+
+    Returns:
+        The resampled array of shape ``round(shape * spacing / target_spacing)``, at least 1
+        voxel per axis.
+    """
+    shape = np.array(volume.shape)
+    new_shape = np.maximum(np.round(shape * np.asarray(spacing) / np.asarray(target_spacing)), 1)
+    # grid_mode treats voxels as cells, so a 2 mm voxel splits cleanly into two 1 mm voxels.
+    zoomed = ndimage.zoom(
+        np.asarray(volume, dtype=np.float32),
+        new_shape / shape,
+        order=order,
+        mode="nearest",
+        grid_mode=True,
+    )
+    return np.asarray(zoomed, dtype=np.float32)
+
+
+def crop_or_pad(volume: Array, shape: Sequence[int]) -> npt.NDArray[np.float32]:
+    """Centre-crop or zero-pad every axis to ``shape``.
+
+    Args:
+        volume: 3D array.
+        shape: Wanted size per axis.
+
+    Returns:
+        A float32 array of exactly ``shape``; padding is 0. An odd surplus or deficit puts the
+        extra voxel at the end.
+    """
+    out = np.zeros(tuple(shape), dtype=np.float32)
+    source: list[slice] = []
+    target: list[slice] = []
+    for size, wanted in zip(volume.shape, shape, strict=True):
+        if size >= wanted:
+            start = (size - wanted) // 2
+            source.append(slice(start, start + wanted))
+            target.append(slice(0, wanted))
+        else:
+            start = (wanted - size) // 2
+            source.append(slice(0, size))
+            target.append(slice(start, start + size))
+    out[tuple(target)] = np.asarray(volume)[tuple(source)]
+    return out
+
+
+def normalise(
+    image: Array, mask: Array, clip_percentiles: tuple[float, float]
+) -> npt.NDArray[np.float32]:
+    """Clip to percentiles and z-score inside the brain mask; everything outside becomes 0.
+
+    Statistics come from the masked voxels only, so the (arbitrary) background and padding do not
+    shift the brain's intensity scale.
+
+    Args:
+        image: 3D intensity array.
+        mask: 3D array of the same shape; voxels > 0 are brain.
+        clip_percentiles: Lower and upper percentile for clipping.
+
+    Returns:
+        A float32 array with mean 0 and std 1 inside the mask and 0 outside.
+
+    Raises:
+        ValueError: If the shapes differ, the mask is empty, or the masked intensities are constant.
+    """
+    if image.shape != mask.shape:
+        raise ValueError(f"Image shape {image.shape} differs from mask shape {mask.shape}")
+    inside = np.asarray(mask) > 0
+    if not inside.any():
+        raise ValueError("Mask is empty, nothing to normalise")
+    values = np.asarray(image, dtype=np.float64)[inside]
+    low, high = np.percentile(values, clip_percentiles)
+    clipped = np.clip(values, low, high)
+    std = clipped.std()
+    if std == 0:
+        raise ValueError("Intensities inside the mask are constant, cannot compute a z-score")
+    out = np.zeros(image.shape, dtype=np.float32)
+    out[inside] = ((clipped - clipped.mean()) / std).astype(np.float32)
+    return out
+
+
+def preprocess_volume(
+    image_path: Path, seg_path: Path, config: PreprocessingConfig
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.uint8]]:
+    """Run the whole pipeline on one volume.
+
+    Order: load, reorient to RAS, crop to the brain bounding box plus margin, resample, centre
+    crop/pad to the target shape, normalise inside the brain mask.
+
+    Args:
+        image_path: Raw T2w NIfTI.
+        seg_path: Segmentation NIfTI on the same voxel grid; voxels > 0 are brain.
+        config: Target spacing, shape, margin and clipping percentiles.
+
+    Returns:
+        The normalised image (float32) and the brain mask (uint8, 0/1), both of
+        ``config.target_shape``.
+
+    Raises:
+        FileNotFoundError: If either file is missing.
+        ValueError: If image and segmentation shapes differ, the segmentation is empty, or the
+            brain does not fit in the target shape (it would be cut off).
+    """
+    image = reorient_ras(load_volume(image_path))
+    seg = reorient_ras(load_volume(seg_path))
+    if image.shape != seg.shape:
+        raise ValueError(
+            f"Image {image_path} has shape {image.shape} but segmentation {seg_path} "
+            f"has shape {seg.shape}"
+        )
+    spacing = [float(z) for z in image.header.get_zooms()[:3]]
+    image_data = np.asanyarray(image.dataobj, dtype=np.float32)
+    mask_data = (np.asanyarray(seg.dataobj) > 0).astype(np.float32)
+
+    box = brain_bbox(mask_data, spacing, config.bbox_margin_mm)
+    resampled_image = resample(image_data[box], spacing, config.target_spacing_mm, order=1)
+    resampled_mask = resample(mask_data[box], spacing, config.target_spacing_mm, order=0)
+
+    fitted_image = crop_or_pad(resampled_image, config.target_shape)
+    fitted_mask = crop_or_pad(resampled_mask, config.target_shape)
+    if fitted_mask.sum() < resampled_mask.sum():
+        raise ValueError(
+            f"The brain of {image_path} does not fit in target shape {config.target_shape} "
+            f"at {config.target_spacing_mm} mm; it would be cut off"
+        )
+    normalised = normalise(fitted_image, fitted_mask, config.clip_percentiles)
+    return normalised, fitted_mask.astype(np.uint8)

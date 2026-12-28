@@ -1,0 +1,5 @@
+# Answers to open data questions, applied by prepare_labels.py after the participants table is read.
+# Allowed fields: gestational_age_weeks, surgery_status (none|pre|post|unknown), manufacturer.
+# Add one line per value, with where the answer comes from. Example (not active):
+# sub-006,gestational_age_weeks,24.9,confirmed by the clinic
+subject_id,field,value,source
