@@ -76,7 +76,7 @@ Read it with `data.labels.read_labels(path)`: empty text cells stay `""` (never 
 
 5 folds x 3 repeats, seed 42 (+ repeat). Grouped by subject and stratified by the **combination of
 `label` and `recon_method`** (four strata: only 6 spina bifida subjects are irtk), so every fold sees
-all four. `data.dataset.get_fold(labels, folds, fold, repeat)` returns `(train_df, val_df)`.
+all four. `data.splits.get_fold(labels, folds, fold, repeat)` returns `(train_df, val_df)`.
 
 ### `data/processed/`
 
@@ -155,8 +155,8 @@ src/fetal_mri_spina_bifida_xai/
     labels.py                 build_labels / read_labels (labels.csv)
     preprocessing.py          array operations and preprocess_volume
     cache.py                  cache file names, fingerprint, batch preprocessing
-    splits.py features.py     folds and tissue volumes
-    dataset.py transforms.py  FetalMRIDataset, get_fold, MONAI transforms
+    splits.py features.py     folds (make_folds, get_fold) and tissue volumes
+    dataset.py transforms.py  FetalMRIDataset, MONAI transforms
   evaluation/baselines.py     cv_auc: confounder and feature baselines under the repeated folds
 tests/                        mirrors src/ (tests/data, tests/evaluation); synthetic data only
 configs/ docs/ notebooks/     config and overrides, data notes, EDA notebook

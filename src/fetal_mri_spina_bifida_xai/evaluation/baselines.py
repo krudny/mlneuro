@@ -17,7 +17,7 @@ from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from ..data.dataset import get_fold
+from ..data.splits import get_fold
 
 
 def _model(numeric: Sequence[str], categorical: Sequence[str]) -> Pipeline:
@@ -55,7 +55,7 @@ def cv_auc(
 
     Raises:
         ValueError: If a fold's held-out part contains only one class (the AUC is undefined), or
-            see :func:`fetal_mri_spina_bifida_xai.data.dataset.get_fold`.
+            see :func:`fetal_mri_spina_bifida_xai.data.splits.get_fold`.
     """
     numeric = [c for c in columns if c not in categorical]
     scores = []

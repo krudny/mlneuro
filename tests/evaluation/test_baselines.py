@@ -1,5 +1,8 @@
 """Tests for the cross-validated baselines on synthetic data with a known answer."""
 
+import subprocess
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -133,3 +136,23 @@ class TestAucTable:
             index=pd.Index(["a", "b"], name="predictors"),
         )
         assert_frame_equal(table, expected)
+
+
+class TestImports:
+    # ------------------ dependencies ----------------
+
+    def test_the_baselines_do_not_import_torch(self) -> None:
+        # A fresh interpreter, because torch may already be loaded in the test process.
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys, fetal_mri_spina_bifida_xai.evaluation.baselines; "
+                "print('torch' in sys.modules)",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        assert result.stdout.strip() == "False"

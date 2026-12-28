@@ -158,3 +158,36 @@ def _strata(labels: pd.DataFrame) -> dict[str, tuple[int, str]]:
     if clashes:
         raise ValueError(f"Subjects with more than one label or method: {sorted(clashes)}")
     return strata
+
+
+def get_fold(
+    labels: pd.DataFrame, folds: pd.DataFrame, fold: int, repeat: int
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split a labels table into the training and validation rows of one fold.
+
+    Args:
+        labels: The labels table.
+        folds: The folds table (``subject_id, repeat, fold``).
+        fold: The fold held out for validation.
+        repeat: Which repetition of the cross-validation.
+
+    Returns:
+        ``(train, validation)``: the rows of ``labels`` outside and inside the fold, in the original
+        order.
+
+    Raises:
+        ValueError: If the repetition or fold does not exist or a subject has no fold assignment.
+    """
+    part = folds[folds["repeat"] == repeat]
+    if part.empty:
+        raise ValueError(f"No folds for repeat {repeat}")
+    assignment: dict[str, int] = dict(zip(part["subject_id"], part["fold"], strict=True))
+    if fold not in set(assignment.values()):
+        raise ValueError(f"No fold {fold} in repeat {repeat}")
+    unassigned = sorted(set(labels["subject_id"]) - set(assignment))
+    if unassigned:
+        raise ValueError(f"Subjects without a fold in repeat {repeat}: {unassigned}")
+    held_out = np.array([assignment[s] == fold for s in labels["subject_id"]])
+    train = labels.iloc[np.flatnonzero(~held_out)].reset_index(drop=True)
+    validation = labels.iloc[np.flatnonzero(held_out)].reset_index(drop=True)
+    return train, validation
