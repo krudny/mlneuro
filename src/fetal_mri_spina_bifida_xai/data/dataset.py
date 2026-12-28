@@ -44,7 +44,7 @@ class FetalMRIDataset(Dataset[Item]):
         processed_dir: Path,
         transform: Callable[[Item], Item] | None = None,
         *,
-        preprocessing: PreprocessingConfig | None = None,
+        preprocessing: PreprocessingConfig,
     ) -> None:
         """Index the cache files of the given rows.
 
@@ -54,15 +54,15 @@ class FetalMRIDataset(Dataset[Item]):
             processed_dir: The cache folder (``paths.processed_dir``).
             transform: Dictionary transform applied to the item, for example from
                 :mod:`transforms`; None returns the item as loaded.
-            preprocessing: The settings the cache is expected to have been built with. If given,
-                every cached volume must carry the matching fingerprint and every loaded array
-                must have ``target_shape``, so a stale cache can never reach a model.
+            preprocessing: The settings the cache is expected to have been built with
+                (``config.preprocessing``). Every cached volume must carry the matching
+                fingerprint and every loaded array must have ``target_shape``, so a stale cache
+                can never reach a model.
 
         Raises:
             ValueError: If a column is missing.
             FileNotFoundError: If a cached image of a row is missing; the message names the file.
-            ValueError: If ``preprocessing`` is given and a volume was cached with other settings
-                or has no metadata.
+            ValueError: If a volume was cached with other settings or has no readable metadata.
         """
         require_columns(
             labels.columns,
@@ -75,9 +75,8 @@ class FetalMRIDataset(Dataset[Item]):
         if absent:
             raise FileNotFoundError(f"Cached image not found: {absent[0]} ({len(absent)} missing)")
         self._transform = transform
-        self._expected_shape = None if preprocessing is None else preprocessing.target_shape
-        if preprocessing is not None:
-            self._check_fingerprints(preprocessing)
+        self._expected_shape = preprocessing.target_shape
+        self._check_fingerprints(preprocessing)
 
     def _check_fingerprints(self, preprocessing: PreprocessingConfig) -> None:
         """Require every cached volume to come from the given preprocessing settings."""
@@ -106,7 +105,7 @@ class FetalMRIDataset(Dataset[Item]):
         row = self._rows[index]
         image_path = self._cache[index].image
         volume = np.load(image_path).astype(np.float32)
-        if self._expected_shape is not None and volume.shape != self._expected_shape:
+        if volume.shape != self._expected_shape:
             raise ValueError(
                 f"Cached image {image_path} has shape {volume.shape}, "
                 f"expected {self._expected_shape}; rerun `fmri preprocess`"

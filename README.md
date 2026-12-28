@@ -84,14 +84,14 @@ all four. `data.dataset.get_fold(labels, folds, fold, repeat)` returns `(train_d
 z-scored inside the brain, background 0) and `_mask.npy` (uint8). The segmentation is used only to
 find the brain; its tissue labels never reach the image.
 
-### `FetalMRIDataset(labels_df, processed_dir, transform=None, *, preprocessing=None)`
+### `FetalMRIDataset(labels_df, processed_dir, transform=None, *, preprocessing)`
 
 Item: `{"image": FloatTensor[1, 128, 128, 128], "label": LongTensor (scalar), "subject_id": str,
 "ga": float}`. `data.transforms.train_transforms(seed)` (small affine, left-right flip, noise, intensity
 jitter) and `data.transforms.eval_transforms()` are MONAI dictionary transforms on the `image` key. Rotations go
 up to 30 degrees because head pose is not aligned in the cache (principal axes of the brain masks are tilted
-17 degrees on average, up to 43, measured on the 62 masks); no alignment step is applied. Pass `preprocessing=config.preprocessing` to check that the cache was built with the configured
-settings (a stale cache raises instead of reaching the model). Shuffle
+17 degrees on average, up to 43, measured on the 62 masks); no alignment step is applied. `preprocessing=config.preprocessing` is required: the dataset checks that the cache was built with
+those settings (a stale cache raises instead of reaching the model). Shuffle
 the training loader: the table is sorted by subject, which means by class and method in blocks.
 
 ### `data/features.csv`

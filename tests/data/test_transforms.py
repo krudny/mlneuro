@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader
 from fetal_mri_spina_bifida_xai.data.dataset import FetalMRIDataset, Item
 from fetal_mri_spina_bifida_xai.data.transforms import eval_transforms, train_transforms
 
-from ..conftest import make_labels_table
+from ..conftest import SYNTHETIC_PREPROCESSING, make_labels_table
 from .conftest import write_cache
 
 # Shape of the synthetic volumes; small so that the affine runs in milliseconds on a CPU.
@@ -109,7 +109,10 @@ class TestTrainTransformsInWorkers:
         labels = make_labels_table({(0, "mial"): 1})
         write_cache(tmp_path, labels)
         dataset = FetalMRIDataset(
-            pd.concat([labels] * 4, ignore_index=True), tmp_path, transform=train_transforms(seed)
+            pd.concat([labels] * 4, ignore_index=True),
+            tmp_path,
+            transform=train_transforms(seed),
+            preprocessing=SYNTHETIC_PREPROCESSING,
         )
         loader = DataLoader(
             dataset,

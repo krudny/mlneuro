@@ -25,7 +25,7 @@ class TestFetalMRIDataset:
         labels = make_labels_table({(0, "mial"): 2, (1, "irtk"): 2})
         write_cache(tmp_path, labels)
 
-        item = FetalMRIDataset(labels, tmp_path)[0]
+        item = FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)[0]
 
         assert sorted(item) == ["ga", "image", "label", "subject_id"]
         assert item["image"].shape == (1, *CACHE_SHAPE)
@@ -39,7 +39,7 @@ class TestFetalMRIDataset:
         labels = make_labels_table({(0, "mial"): 2, (1, "irtk"): 2})
         write_cache(tmp_path, labels)
 
-        item = FetalMRIDataset(labels, tmp_path)[2]
+        item = FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)[2]
 
         # The third row is sub-003, spina bifida; its cached image is filled with 3 and its age is
         # 21 + (3 * 3) % 14 = 30 weeks.
@@ -52,7 +52,7 @@ class TestFetalMRIDataset:
         labels = make_labels_table({(0, "mial"): 3, (1, "irtk"): 2})
         write_cache(tmp_path, labels)
 
-        assert len(FetalMRIDataset(labels, tmp_path)) == 5
+        assert len(FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)) == 5
 
     def test_a_transform_is_applied_to_the_item(self, tmp_path: Path) -> None:
         labels = make_labels_table({(0, "mial"): 1})
@@ -61,7 +61,9 @@ class TestFetalMRIDataset:
         def double(item: Item) -> Item:
             return {**item, "image": item["image"] * 2}
 
-        item = FetalMRIDataset(labels, tmp_path, transform=double)[0]
+        item = FetalMRIDataset(
+            labels, tmp_path, transform=double, preprocessing=SYNTHETIC_PREPROCESSING
+        )[0]
 
         assert torch.equal(item["image"], torch.full((1, *CACHE_SHAPE), 2.0))
 
@@ -69,7 +71,14 @@ class TestFetalMRIDataset:
         labels = make_labels_table({(0, "mial"): 2, (1, "irtk"): 2})
         write_cache(tmp_path, labels)
 
-        batch = next(iter(DataLoader(FetalMRIDataset(labels, tmp_path), batch_size=4)))
+        batch = next(
+            iter(
+                DataLoader(
+                    FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING),
+                    batch_size=4,
+                )
+            )
+        )
 
         assert batch["image"].shape == (4, 1, *CACHE_SHAPE)
         assert batch["image"].dtype == torch.float32
@@ -137,7 +146,7 @@ class TestFetalMRIDataset:
                 f"Cached image not found: {tmp_path / 'sub-002_rec-mial_T2w_image.npy'} (1 missing)"
             ),
         ):
-            FetalMRIDataset(labels, tmp_path)
+            FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)
 
     def test_a_missing_column_is_named(self, tmp_path: Path) -> None:
         labels = make_labels_table({(0, "mial"): 1}).drop(columns=["image_path"])
@@ -145,7 +154,7 @@ class TestFetalMRIDataset:
         with pytest.raises(
             ValueError, match=re.escape("labels table is missing columns: ['image_path']")
         ):
-            FetalMRIDataset(labels, tmp_path)
+            FetalMRIDataset(labels, tmp_path, preprocessing=SYNTHETIC_PREPROCESSING)
 
 
 class TestGetFold:
