@@ -1,0 +1,96 @@
+[project]
+name = "fetal-mri-spina-bifida-xai"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "dmarek03", email = "domarek@student.agh.edu.pl" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "monai>=1.6.2",
+    "nibabel>=5.5.0",
+    "nilearn>=0.14.1",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
+    "seaborn>=0.13.2",
+    "simpleitk>=2.6.0",
+    "torch>=2.16.0",
+]
+
+[project.scripts]
+fetal-mri-spina-bifida-xai = "fetal_mri_spina_bifida_xai:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "jupyter>=1.1.1",
+    "nbstripout>=0.9.2",
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: trains or runs a model; deselect with -m \"not slow\"",
+    "real_data: needs the FeTA archive in data/raw (skipped when it is missing)",
+]
+
+[tool.coverage.run]
+source = ["fetal_mri_spina_bifida_xai"]
+branch = true
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "\\.\\.\\.$",
+]
+
+[tool.pyright]
+include = ["src", "tests", "scripts"]
+# basic, not standard: torch, monai and SimpleITK are only partly typed, so a stricter mode would
+# report their gaps instead of our mistakes.
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["data", "reports"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # Pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "NPY",  # NumPy-specific rules (legacy np.random API and friends)
+    "D",    # pydocstyle (Google convention)
+    "RUF",  # Ruff-specific rules
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Package markers stay empty: what a module holds is said once, in CLAUDE.md.
+"src/**/__init__.py" = ["D104"]
+# Tests document themselves through their names and the conventions in CLAUDE.md; a conftest.py
+# deliberately has no module docstring.
+"tests/**" = ["D"]
+# Notebooks are exploration: imports mid-file, long output lines and no docstrings are normal there.
+"notebooks/**" = ["D", "E402", "E501"]

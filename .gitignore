@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project data and generated output: nothing derived from the scans enters git
+data/
+reports/
+.idea/

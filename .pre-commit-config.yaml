@@ -1,0 +1,73 @@
+# Installed with `uv run pre-commit install` (both hook types below). The local tools run from the project's
+# environment (`uv run`): their versions are the ones in uv.lock, the same the IDE uses, and their rules
+# come from pyproject.toml. The pre-commit-hooks repo is pinned to the commit of a tag; update it with
+# `uv run pre-commit autoupdate --freeze`.
+default_install_hook_types: [pre-commit, pre-push]
+fail_fast: true
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      # MRI volumes are hundreds of MB; anything over 3 MB is almost certainly data, not code.
+      - id: check-added-large-files
+        args: ["--maxkb=3072"]
+      - id: check-case-conflict
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-toml
+      - id: check-yaml
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      # Work happens on feat/* branches; main/master only changes through a merge.
+      - id: no-commit-to-branch
+      # The fixers leave data files alone: a trailing tab in a TSV is an empty last column.
+      - id: end-of-file-fixer
+        exclude: &not_fixed '\.(tsv|csv)$'
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+        exclude: *not_fixed
+      - id: trailing-whitespace
+        # Two trailing spaces end a line in Markdown.
+        args: ["--markdown-linebreak-ext=md"]
+        exclude: *not_fixed
+
+  - repo: local
+    hooks:
+      - id: no-patient-data
+        name: no imaging data in git
+        # Small files slip past check-added-large-files; patient-derived volumes must never be committed.
+        entry: "imaging data or archives must stay under data/ (git-ignored); do not commit them"
+        language: fail
+        files: '\.(nii|nii\.gz|mgz|dcm|npy|npz|pt|pth|ckpt|zip)$'
+      - id: ruff
+        name: ruff
+        entry: uv run ruff check --force-exclude --fix
+        language: system
+        types_or: [python, jupyter]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types_or: [python, jupyter]
+      - id: nbstripout
+        name: nbstripout
+        # Notebooks are committed without outputs: outputs hold MRI slices and bloat the diffs.
+        entry: uv run nbstripout
+        language: system
+        types: [jupyter]
+      - id: pyright
+        name: pyright
+        # The whole project on every commit: a changed signature is checked in every file that uses it.
+        entry: uv run pyright
+        language: system
+        files: '(\.pyi?|^pyproject\.toml|^uv\.lock)$'
+        pass_filenames: false
+        require_serial: true
+      - id: pytest
+        name: pytest
+        # Slower than the rest, so it runs before a push, not on every commit.
+        entry: uv run pytest -m "not slow and not real_data" -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
