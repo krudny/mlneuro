@@ -289,3 +289,34 @@ Agreed with the team lead; implemented in `labels.py` and `scripts/prepare_label
   the flag does not single out outliers, it marks the mial reconstructions. Nobody is dropped for it.
 - **Preprocessing defaults:** 1.0 mm spacing, 128^3 voxels (largest brain extent 120 mm).
 - **Cache:** `<image file name without .nii.gz>_image.npy` (masked, z-scored, float16) and `_mask.npy`.
+- **Folds:** 5 folds x 3 repeats, seed 42 + repeat, `StratifiedGroupKFold` grouped by subject and
+  stratified by `label` x `recon_method` (four strata of 15, 16, 25 and 6 subjects). Folds are not
+  stratified by age: with 12-13 subjects per fold the fold mean ages vary, `make_folds.py` flags a fold
+  whose mean age is more than one week from the overall mean.
+- **Dataset:** the cache holds the masked, z-scored image only, so the Dataset serves that and there is no
+  `input_mode`.
+- **Features:** `total_mm3` is the volume of all labelled voxels (labels 1-7, extra-axial CSF included), the
+  denominator of every fraction; `ratio_lv_cbm` is NaN if the cerebellum is empty (does not happen in the
+  62 subjects).
+- **Dependencies:** `torch` is capped below 2.16 because `import monai` fails on torch 2.16 (the removed
+  `torch.jit.interface`). Torch 2.15.0 with monai 1.6.2 was verified (transforms, dataset, MPS). The cap
+  can be lifted with a newer MONAI.
+- **Metadata overrides:** `configs/metadata_overrides.csv` (empty) is the way to feed in answers to the open
+  questions: see the README.
+
+## 11. Confounder baselines (from `notebooks/01_eda.ipynb`)
+
+ROC-AUC of a logistic regression on one variable, mean +- std over the 15 held-out folds
+(3 repeats x 5 folds, 12-13 subjects each):
+
+| Predictors | AUC |
+|---|---|
+| gestational age only | 0.73 +- 0.12 |
+| SRR quality only | 0.83 +- 0.10 |
+| reconstruction method only | 0.66 +- 0.03 |
+| GA + SRR + method | 0.86 +- 0.09 |
+| reference: log(ventricle / cerebellum) | 0.89 +- 0.07 |
+
+The reconstruction-quality rating alone separates the classes better than gestational age, and the three
+confounders together come close to the anatomical volume ratio. Any image model has to be compared
+against these rows.
