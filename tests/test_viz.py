@@ -1,4 +1,4 @@
-"""Tests for the QC slice montages."""
+"""Tests for the slice montages and the figure helpers."""
 
 from pathlib import Path
 
@@ -6,7 +6,16 @@ import numpy as np
 import pandas as pd
 from numpy.testing import assert_array_equal
 
-from fetal_mri_spina_bifida_xai.viz import central_slices, save_boxplots_by_class, save_qc_montage
+from fetal_mri_spina_bifida_xai.viz import (
+    central_slices,
+    save_auc_barplot,
+    save_boxplots_by_class,
+    save_confounder_overview,
+    save_qc_montage,
+    save_scatter_vs_age,
+)
+
+from .conftest import make_labels_table
 
 # The first eight bytes of every PNG file.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -55,5 +64,48 @@ class TestSaveBoxplotsByClass:
         path = tmp_path / "out" / "boxplots.png"
 
         save_boxplots_by_class(table, ["volume", "ratio"], "label_name", path)
+
+        assert path.read_bytes()[:8] == PNG_SIGNATURE
+
+
+def _table() -> pd.DataFrame:
+    return make_labels_table(
+        {(0, "mial"): 4, (0, "irtk"): 3, (1, "mial"): 5, (1, "irtk"): 2}
+    ).assign(vol=lambda t: t["gestational_age_weeks"] * 100.0)
+
+
+class TestSaveConfounderOverview:
+    # ------------------ file ----------------
+
+    def test_a_png_is_written_and_missing_folders_are_created(self, tmp_path: Path) -> None:
+        path = tmp_path / "figures" / "confounders.png"
+
+        save_confounder_overview(_table(), path)
+
+        assert path.read_bytes()[:8] == PNG_SIGNATURE
+
+
+class TestSaveScatterVsAge:
+    # ------------------ file ----------------
+
+    def test_a_png_is_written_with_a_logarithmic_panel(self, tmp_path: Path) -> None:
+        path = tmp_path / "scatter.png"
+
+        save_scatter_vs_age(_table(), ["vol", "srr_quality"], path, log_columns=["vol"])
+
+        assert path.read_bytes()[:8] == PNG_SIGNATURE
+
+
+class TestSaveAucBarplot:
+    # ------------------ file ----------------
+
+    def test_a_png_is_written(self, tmp_path: Path) -> None:
+        auc = pd.DataFrame(
+            {"mean AUC": [0.7, 0.9], "std over folds": [0.1, 0.05]},
+            index=pd.Index(["age", "volume"], name="predictors"),
+        )
+        path = tmp_path / "auc.png"
+
+        save_auc_barplot(auc, path)
 
         assert path.read_bytes()[:8] == PNG_SIGNATURE

@@ -1,0 +1,86 @@
+"""Single-variable and small-model baselines scored under the repeated cross-validation folds.
+
+``cv_auc`` answers "how much of the task can these columns solve without looking at the brain":
+a logistic regression is trained on the training part of every fold and scored on the held-out part,
+exactly as an image model will be.
+"""
+
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+from ..data.dataset import get_fold
+
+
+def _model(numeric: Sequence[str], categorical: Sequence[str]) -> Pipeline:
+    """A scaled / one-hot encoded logistic regression over the given columns."""
+    encoders = []
+    if numeric:
+        encoders.append(("numeric", StandardScaler(), list(numeric)))
+    if categorical:
+        encoders.append(("categorical", OneHotEncoder(drop="if_binary"), list(categorical)))
+    return make_pipeline(ColumnTransformer(encoders), LogisticRegression(max_iter=1000))
+
+
+def cv_auc(
+    table: pd.DataFrame,
+    folds: pd.DataFrame,
+    columns: Sequence[str],
+    categorical: Sequence[str] = (),
+    *,
+    label_column: str = "label",
+) -> npt.NDArray[np.float64]:
+    """ROC-AUC of a logistic regression on ``columns`` for every fold of every repeat.
+
+    Args:
+        table: One row per subject with ``subject_id``, ``label_column`` and ``columns``.
+        folds: The folds table (``subject_id, repeat, fold``).
+        columns: The predictor columns.
+        categorical: The subset of ``columns`` to one-hot encode; the others are standardised.
+        label_column: The binary target column.
+
+    Returns:
+        One AUC per held-out fold, ordered by repeat and then fold.
+
+    Raises:
+        ValueError: If a fold's held-out part contains only one class (the AUC is undefined), or
+            see :func:`fetal_mri_spina_bifida_xai.data.dataset.get_fold`.
+    """
+    numeric = [c for c in columns if c not in categorical]
+    scores = []
+    for repeat in sorted(set(folds["repeat"])):
+        for fold in sorted(set(folds.loc[folds["repeat"] == repeat, "fold"])):
+            train, held_out = get_fold(table, folds, fold=fold, repeat=repeat)
+            model = _model(numeric, categorical).fit(train[list(columns)], train[label_column])
+            probability = model.predict_proba(held_out[list(columns)])[:, 1]
+            scores.append(roc_auc_score(held_out[label_column], probability))
+    return np.array(scores, dtype=np.float64)
+
+
+def auc_table(scores: Mapping[str, npt.NDArray[np.float64]]) -> pd.DataFrame:
+    """Summarise the fold AUCs of several experiments.
+
+    Args:
+        scores: Experiment name -> the array returned by :func:`cv_auc`.
+
+    Returns:
+        One row per experiment (index ``predictors``) with the mean, the sample standard deviation
+        over folds, the minimum and the maximum.
+    """
+    rows = {
+        name: {
+            "mean AUC": float(values.mean()),
+            "std over folds": float(values.std(ddof=1)),
+            "min": float(values.min()),
+            "max": float(values.max()),
+        }
+        for name, values in scores.items()
+    }
+    return pd.DataFrame.from_dict(rows, orient="index").rename_axis("predictors")

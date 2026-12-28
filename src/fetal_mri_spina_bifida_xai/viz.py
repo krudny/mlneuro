@@ -85,3 +85,76 @@ def save_boxplots_by_class(
     figure.savefig(path, dpi=100)
     plt.close(figure)
     logger.info("wrote %s", path)
+
+
+def save_confounder_overview(table: pd.DataFrame, path: Path) -> None:
+    """Write three panels: gestational age and SRR quality by class, and recon method by class.
+
+    Args:
+        table: Labels table with ``label_name``, ``gestational_age_weeks``, ``srr_quality`` and
+            ``recon_method``.
+        path: PNG file to write; its folder is created if needed.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure, axes = plt.subplots(1, 3, figsize=(13, 3.6))
+    for name in sorted(set(table["label_name"])):
+        group = table[table["label_name"] == name]
+        axes[0].hist(
+            group["gestational_age_weeks"], bins=np.arange(20, 36, 1.0), alpha=0.6, label=name
+        )
+        axes[1].hist(group["srr_quality"], bins=np.arange(0.75, 3.5, 0.5), alpha=0.6, label=name)
+    axes[0].set(title="Gestational age (weeks)", xlabel="weeks", ylabel="subjects")
+    axes[1].set(title="SRR quality rating", xlabel="rating")
+    axes[0].legend()
+    pd.crosstab(table["recon_method"], table["label_name"]).plot.bar(
+        ax=axes[2], rot=0, title="Reconstruction method"
+    )
+    figure.tight_layout()
+    figure.savefig(path, dpi=110)
+    plt.close(figure)
+    logger.info("wrote %s", path)
+
+
+def save_scatter_vs_age(
+    table: pd.DataFrame, columns: Sequence[str], path: Path, log_columns: Sequence[str] = ()
+) -> None:
+    """Write one scatter panel per column against gestational age, coloured by class.
+
+    Args:
+        table: Table with ``label_name``, ``gestational_age_weeks`` and the ``columns``.
+        columns: Columns to plot on the vertical axis, one panel each.
+        path: PNG file to write; its folder is created if needed.
+        log_columns: The columns to draw on a logarithmic axis.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure, axes = plt.subplots(1, len(columns), figsize=(4.3 * len(columns), 3.8), squeeze=False)
+    for axis, column in zip(axes[0], columns, strict=True):
+        for name in sorted(set(table["label_name"])):
+            group = table[table["label_name"] == name]
+            axis.scatter(group["gestational_age_weeks"], group[column], label=name, s=18)
+        axis.set(xlabel="gestational age (weeks)", title=column)
+        if column in log_columns:
+            axis.set_yscale("log")
+    axes[0][0].legend()
+    figure.tight_layout()
+    figure.savefig(path, dpi=110)
+    plt.close(figure)
+    logger.info("wrote %s", path)
+
+
+def save_auc_barplot(auc: pd.DataFrame, path: Path) -> None:
+    """Write horizontal bars of mean AUC with the standard deviation over folds as error bars.
+
+    Args:
+        auc: Output of :func:`fetal_mri_spina_bifida_xai.evaluation.baselines.auc_table`.
+        path: PNG file to write; its folder is created if needed.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure, axis = plt.subplots(figsize=(7, 3))
+    axis.barh(auc.index, auc["mean AUC"], xerr=auc["std over folds"], color="#4c72b0")
+    axis.axvline(0.5, color="grey", ls="--")
+    axis.set(xlim=(0.3, 1.05), xlabel="ROC-AUC (mean +- std over folds)", title="Baselines")
+    figure.tight_layout()
+    figure.savefig(path, dpi=110)
+    plt.close(figure)
+    logger.info("wrote %s", path)
