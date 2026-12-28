@@ -20,7 +20,7 @@ import numpy.typing as npt
 import pandas as pd
 from scipy import ndimage
 
-from .config import PreprocessingConfig
+from ..config import PreprocessingConfig
 from .labels import resolve_path
 
 logger = logging.getLogger(__name__)

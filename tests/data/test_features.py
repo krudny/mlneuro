@@ -10,18 +10,19 @@ import pandas as pd
 import pytest
 from numpy.testing import assert_allclose
 
-from fetal_mri_spina_bifida_xai.features import (
+from fetal_mri_spina_bifida_xai.config import PROJECT_ROOT
+from fetal_mri_spina_bifida_xai.data.features import (
     FEATURE_COLUMNS,
     TISSUES,
     compute_features,
     tissue_volumes,
 )
-from fetal_mri_spina_bifida_xai.labels import build_labels, read_participants
+from fetal_mri_spina_bifida_xai.data.labels import build_labels, read_participants
 
-from .conftest import DATASET_NAME, write_scan
+from ..conftest import DATASET_NAME, write_scan
 
 # Repository root, where the real archive would be (data/raw is git-ignored).
-REAL_DSEG = Path(__file__).parents[1] / "data/raw/feta_2.4/dseg.tsv"
+REAL_DSEG = PROJECT_ROOT / "data/raw/feta_2.4/dseg.tsv"
 
 
 def _segmentation() -> np.ndarray:

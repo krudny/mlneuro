@@ -5,8 +5,8 @@ import logging
 from pathlib import Path
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
-from fetal_mri_spina_bifida_xai.features import compute_features
-from fetal_mri_spina_bifida_xai.labels import read_labels
+from fetal_mri_spina_bifida_xai.data.features import compute_features
+from fetal_mri_spina_bifida_xai.data.labels import read_labels
 from fetal_mri_spina_bifida_xai.viz import save_boxplots_by_class
 
 

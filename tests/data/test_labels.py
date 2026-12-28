@@ -8,7 +8,8 @@ import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 
-from fetal_mri_spina_bifida_xai.labels import (
+from fetal_mri_spina_bifida_xai.config import PROJECT_ROOT
+from fetal_mri_spina_bifida_xai.data.labels import (
     LABEL_COLUMNS,
     LabelsResult,
     Sidecar,
@@ -24,9 +25,9 @@ from fetal_mri_spina_bifida_xai.labels import (
     resolve_path,
     surgery_status,
 )
-from fetal_mri_spina_bifida_xai.preprocessing import load_volume
+from fetal_mri_spina_bifida_xai.data.preprocessing import load_volume
 
-from .conftest import (
+from ..conftest import (
     DATASET_NAME,
     EXTENDED_HEADER,
     SIDECAR_WITH_TRAILING_COMMA,
@@ -526,7 +527,7 @@ class TestReadOverrides:
         assert read_overrides(path).empty
 
     def test_the_tracked_default_file_is_valid_and_empty(self) -> None:
-        assert read_overrides(Path(__file__).parents[1] / "configs/metadata_overrides.csv").empty
+        assert read_overrides(PROJECT_ROOT / "configs/metadata_overrides.csv").empty
 
     def test_a_missing_file_is_reported_by_path(self, tmp_path: Path) -> None:
         missing = tmp_path / "overrides.csv"

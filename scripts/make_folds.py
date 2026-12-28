@@ -5,8 +5,8 @@ import logging
 from pathlib import Path
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
-from fetal_mri_spina_bifida_xai.labels import read_labels
-from fetal_mri_spina_bifida_xai.splits import fold_summary, make_folds
+from fetal_mri_spina_bifida_xai.data.labels import read_labels
+from fetal_mri_spina_bifida_xai.data.splits import fold_summary, make_folds
 
 
 def main() -> None:

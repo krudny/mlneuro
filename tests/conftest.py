@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
-from fetal_mri_spina_bifida_xai.preprocessing import cache_meta_path, config_fingerprint
+from fetal_mri_spina_bifida_xai.data.preprocessing import cache_meta_path, config_fingerprint
 
 # A complete, valid configuration; tests change one key of a copy to provoke one error.
 VALID_CONFIG: dict[str, Any] = {

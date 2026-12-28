@@ -6,9 +6,9 @@ import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 
-from fetal_mri_spina_bifida_xai.splits import fold_summary, make_folds, validate_folds
+from fetal_mri_spina_bifida_xai.data.splits import fold_summary, make_folds, validate_folds
 
-from .conftest import make_labels_table
+from ..conftest import make_labels_table
 
 
 class TestMakeFolds:

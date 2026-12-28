@@ -11,10 +11,10 @@ from pandas.testing import assert_frame_equal
 from torch.utils.data import DataLoader
 
 from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
-from fetal_mri_spina_bifida_xai.dataset import FetalMRIDataset, Item, get_fold
-from fetal_mri_spina_bifida_xai.splits import make_folds
+from fetal_mri_spina_bifida_xai.data.dataset import FetalMRIDataset, Item, get_fold
+from fetal_mri_spina_bifida_xai.data.splits import make_folds
 
-from .conftest import (
+from ..conftest import (
     CACHE_SHAPE,
     SYNTHETIC_PREPROCESSING,
     make_labels_table,

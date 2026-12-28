@@ -10,7 +10,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
-from fetal_mri_spina_bifida_xai.preprocessing import (
+from fetal_mri_spina_bifida_xai.data.preprocessing import (
     BatchReport,
     Outcome,
     Record,
@@ -29,7 +29,7 @@ from fetal_mri_spina_bifida_xai.preprocessing import (
     resample,
 )
 
-from .conftest import (
+from ..conftest import (
     BACKGROUND,
     BLOB_SLICES,
     SYNTHETIC_PREPROCESSING,

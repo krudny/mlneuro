@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 from torch.utils.data import Dataset
 
-from .config import PreprocessingConfig
+from ..config import PreprocessingConfig
 from .preprocessing import cache_key, config_fingerprint, read_cache_fingerprint
 
 Item = dict[str, Any]

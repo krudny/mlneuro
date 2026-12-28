@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from fetal_mri_spina_bifida_xai.config import DEFAULT_CONFIG_PATH, load_config
-from fetal_mri_spina_bifida_xai.labels import (
+from fetal_mri_spina_bifida_xai.data.labels import (
     build_labels,
     find_dataset_dir,
     read_overrides,
