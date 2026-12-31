@@ -10,7 +10,8 @@ import pandas as pd
 import pytest
 import yaml
 
-from fetal_mri_spina_bifida_xai.config import PreprocessingConfig
+from fetal_mri_spina_bifida_xai.cli import main
+from fetal_mri_spina_bifida_xai.config import Config, PreprocessingConfig, load_config
 
 # A complete, valid configuration; tests change one key of a copy to provoke one error.
 VALID_CONFIG: dict[str, Any] = {
@@ -303,3 +304,16 @@ def workspace(tmp_path: Path, write_config: Callable[[dict[str, Any]], Path]) ->
             "cv": {"n_folds": 2, "n_repeats": 2},
         }
     )
+
+
+@pytest.fixture
+def prepared(workspace: Path) -> Path:
+    """The workspace after ``fmri all``: labels, cache, folds and features exist."""
+    assert main(["all", "--config", str(workspace)]) == 0
+    return workspace
+
+
+@pytest.fixture
+def prepared_config(prepared: Path) -> Config:
+    """The loaded configuration of the prepared workspace."""
+    return load_config(prepared)

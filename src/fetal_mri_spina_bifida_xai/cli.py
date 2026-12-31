@@ -1,7 +1,8 @@
 """The ``fmri`` command: every step of the Part 1 pipeline as a subcommand.
 
 ``fmri all`` runs them in order: ``prepare-labels``, ``preprocess``, ``qc``, ``folds``,
-``features``. Every subcommand reads its settings from the YAML config (``--config``), prints a
+``features``. ``train``, ``evaluate``, ``ablate`` and ``explain`` build on their output.
+Every subcommand reads its settings from the YAML config (``--config``), prints a
 short report and returns 0, or returns 1 after printing the reason to stderr when an input is
 missing or invalid.
 """
@@ -21,9 +22,12 @@ from .data.features import compute_features
 from .data.labels import build_labels, find_dataset_dir, read_labels
 from .data.metadata import read_overrides, read_participants
 from .data.splits import fold_summary, make_folds
+from .evaluation.baselines import cv_predictions
+from .evaluation.metrics import feature_baseline_predictions, summarize_fold_metrics
 from .viz import save_boxplots_by_class, save_qc_montage
+from .xai.commands import add_xai_commands
 
-DESCRIPTION = "Part 1 pipeline of the fetal MRI project: labels, preprocessing, folds, features."
+DESCRIPTION = "Fetal MRI spina bifida pipeline: data, training, evaluation, explanations."
 
 # One subcommand: it gets the configuration and the parsed arguments, and returns the exit code.
 Command = Callable[[Config, argparse.Namespace], int]
@@ -37,6 +41,16 @@ FEATURE_PLOT_COLUMNS = [
     "gestational_age_weeks",
 ]
 FEATURE_SUMMARY_COLUMNS = ["vol_mm3_lv", "vol_mm3_cbm", "ratio_lv_cbm", "gestational_age_weeks"]
+
+# The same names as models.nets.MODEL_NAMES; importing that would load torch for every command.
+MODEL_CHOICES = ["small_cnn", "resnet18", "resnet18_ft", "attention_resnet18"]
+# Predictors of the baselines that never see the brain.
+CONFOUNDER_BASELINES = {
+    "ga_only": ["gestational_age_weeks"],
+    "srr_only": ["srr_quality"],
+    "recon_only": ["recon_method"],
+    "ga_srr_recon": ["gestational_age_weeks", "srr_quality", "recon_method"],
+}
 
 
 def _write_csv(table: pd.DataFrame, path: Path) -> None:
@@ -164,6 +178,82 @@ def run_all(config: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def _train(
+    config: Config,
+    args: argparse.Namespace,
+    model_name: str,
+    processed_dir: Path,
+    run_name: str,
+) -> None:
+    """Cross-validate one model and print its summary."""
+    from .models.trainer import TrainSettings, pick_device, run_cv_training
+
+    labels = read_labels(config.paths.labels_csv)
+    folds_table = pd.read_csv(config.paths.folds_csv)
+    repeats = sorted(set(folds_table["repeat"])) if args.all_repeats else [args.repeat]
+    predictions = run_cv_training(
+        labels,
+        folds_table,
+        processed_dir,
+        config.paths.reports_dir / "models",
+        config.preprocessing,
+        model_name,
+        TrainSettings(
+            epochs=args.epochs, batch_size=args.batch_size, pretrained=not args.no_pretrained
+        ),
+        seed=config.seed,
+        repeats=repeats,
+        device=pick_device(args.device),
+        run_name=run_name,
+    )
+    print(f"== {run_name}")
+    print(summarize_fold_metrics(predictions).round(3).to_string())
+
+
+def train(config: Config, args: argparse.Namespace) -> int:
+    """Train the chosen models on the cross-validation folds."""
+    for name in [args.model] if args.model else MODEL_CHOICES:
+        _train(config, args, name, config.paths.processed_dir, name)
+    return 0
+
+
+def evaluate(config: Config, _args: argparse.Namespace) -> int:
+    """Put the trained models and the baselines into one predictions and one summary table."""
+    paths = config.paths
+    labels = read_labels(paths.labels_csv)
+    folds_table = pd.read_csv(paths.folds_csv)
+    models = {
+        file.stem.removeprefix("predictions_"): pd.read_csv(file)
+        for file in sorted((paths.reports_dir / "models").glob("predictions_*.csv"))
+    }
+    if models:
+        # Baselines use the same repeats as the models, or the comparison is unfair.
+        used = pd.concat(models.values())["repeat"].unique()
+        folds_table = pd.DataFrame(folds_table[folds_table["repeat"].isin(list(used))])
+    baselines = {
+        name: cv_predictions(
+            labels, folds_table, columns, [c for c in columns if c == "recon_method"]
+        )
+        for name, columns in CONFOUNDER_BASELINES.items()
+    }
+    baselines["tissue_volumes"] = feature_baseline_predictions(
+        labels, pd.read_csv(paths.features_csv), folds_table
+    )
+    runs = {**baselines, **models}
+    out_dir = paths.reports_dir / "evaluation"
+    predictions = pd.concat([part.assign(model=name) for name, part in runs.items()])
+    _write_csv(predictions, out_dir / "predictions.csv")
+    summary = pd.concat(
+        [
+            summarize_fold_metrics(part).reset_index().assign(model=name)
+            for name, part in runs.items()
+        ]
+    )
+    _write_csv(summary, out_dir / "summary.csv")
+    print(summary.pivot(index="model", columns="metric", values="mean").round(3).to_string())
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     """Build the argument parser: a shared ``--config`` and one subparser per command."""
     common = argparse.ArgumentParser(add_help=False)
@@ -189,6 +279,23 @@ def _parser() -> argparse.ArgumentParser:
             step.add_argument("--per-class", type=int, default=8, help="subjects per class")
     everything = sub.add_parser("all", parents=[common], help="run every step in order")
     everything.set_defaults(handler=run_all, per_class=8)
+
+    training = argparse.ArgumentParser(add_help=False)
+    repeats = training.add_mutually_exclusive_group()
+    repeats.add_argument("--repeat", type=int, default=0, help="which repetition (default 0)")
+    repeats.add_argument("--all-repeats", action="store_true", help="run every repetition")
+    training.add_argument("--epochs", type=int, default=30, help="maximum epochs (default 30)")
+    training.add_argument("--batch-size", type=int, default=4, help="default 4")
+    training.add_argument("--no-pretrained", action="store_true", help="random ResNet weights")
+    device = argparse.ArgumentParser(add_help=False)
+    device.add_argument("--device", default="auto", help="auto, cpu, mps or cuda")
+
+    step = sub.add_parser("train", parents=[common, training, device], help="train the models")
+    step.add_argument("--model", choices=MODEL_CHOICES, help="default: all four")
+    step.set_defaults(handler=train)
+    step = sub.add_parser("evaluate", parents=[common], help="compare models and baselines")
+    step.set_defaults(handler=evaluate)
+    add_xai_commands(sub, common, training, device, _train)
     return parser
 
 

@@ -33,6 +33,53 @@ def _model(numeric: Sequence[str], categorical: Sequence[str]) -> Pipeline:
     return make_pipeline(ColumnTransformer(encoders), LogisticRegression(max_iter=1000))
 
 
+def cv_predictions(
+    table: pd.DataFrame,
+    folds: pd.DataFrame,
+    columns: Sequence[str],
+    categorical: Sequence[str] = (),
+    *,
+    label_column: str = "label",
+) -> pd.DataFrame:
+    """Out-of-fold probabilities of a logistic regression on ``columns``.
+
+    Args:
+        table: One row per subject with ``subject_id``, ``label_column`` and ``columns``.
+        folds: The folds table (``subject_id, repeat, fold``).
+        columns: The predictor columns.
+        categorical: The subset of ``columns`` to one-hot encode; the others are standardised.
+        label_column: The binary target column.
+
+    Returns:
+        ``subject_id, repeat, fold, label, prob`` for every held-out subject.
+
+    Raises:
+        ValueError: See :func:`fetal_mri_spina_bifida_xai.data.splits.get_fold`.
+    """
+    numeric = [c for c in columns if c not in categorical]
+    parts = []
+    for repeat in sorted(set(folds["repeat"])):
+        for fold in sorted(set(folds.loc[folds["repeat"] == repeat, "fold"])):
+            train, held_out = get_fold(table, folds, fold=fold, repeat=repeat)
+            model = _model(numeric, categorical).fit(train[list(columns)], train[label_column])
+            with warnings.catch_warnings():
+                # Expected, and handled by ``handle_unknown="ignore"`` above.
+                warnings.filterwarnings("ignore", message="Found unknown categories")
+                probability = model.predict_proba(held_out[list(columns)])[:, 1]
+            parts.append(
+                pd.DataFrame(
+                    {
+                        "subject_id": held_out["subject_id"],
+                        "repeat": repeat,
+                        "fold": fold,
+                        "label": held_out[label_column],
+                        "prob": probability,
+                    }
+                )
+            )
+    return pd.concat(parts, ignore_index=True)
+
+
 def cv_auc(
     table: pd.DataFrame,
     folds: pd.DataFrame,
@@ -57,18 +104,14 @@ def cv_auc(
         ValueError: If a fold's held-out part contains only one class (the AUC is undefined), or
             see :func:`fetal_mri_spina_bifida_xai.data.splits.get_fold`.
     """
-    numeric = [c for c in columns if c not in categorical]
-    scores = []
-    for repeat in sorted(set(folds["repeat"])):
-        for fold in sorted(set(folds.loc[folds["repeat"] == repeat, "fold"])):
-            train, held_out = get_fold(table, folds, fold=fold, repeat=repeat)
-            model = _model(numeric, categorical).fit(train[list(columns)], train[label_column])
-            with warnings.catch_warnings():
-                # Expected, and handled by ``handle_unknown="ignore"`` above.
-                warnings.filterwarnings("ignore", message="Found unknown categories")
-                probability = model.predict_proba(held_out[list(columns)])[:, 1]
-            scores.append(roc_auc_score(held_out[label_column], probability))
-    return np.array(scores, dtype=np.float64)
+    predictions = cv_predictions(table, folds, columns, categorical, label_column=label_column)
+    return np.array(
+        [
+            roc_auc_score(part["label"], part["prob"])
+            for _, part in predictions.groupby(["repeat", "fold"])
+        ],
+        dtype=np.float64,
+    )
 
 
 def auc_table(scores: Mapping[str, npt.NDArray[np.float64]]) -> pd.DataFrame:

@@ -7,7 +7,7 @@ which intensities are normalised. Its tissue labels never reach the image.
 import logging
 import math
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import nibabel as nib
@@ -185,7 +185,10 @@ def normalise(
 
 
 def preprocess_volume(
-    image_path: Path, seg_path: Path, config: PreprocessingConfig
+    image_path: Path,
+    seg_path: Path,
+    config: PreprocessingConfig,
+    mask_transform: Callable[[Array], Array] | None = None,
 ) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.uint8]]:
     """Run the whole pipeline on one volume.
 
@@ -196,6 +199,7 @@ def preprocess_volume(
         image_path: Raw T2w NIfTI.
         seg_path: Segmentation NIfTI on the same voxel grid; voxels > 0 are brain.
         config: Target spacing, shape, margin and clipping percentiles.
+        mask_transform: Replaces the brain mask before normalisation (mask ablation).
 
     Returns:
         The normalised image (float32) and the brain mask (uint8, 0/1), both of
@@ -228,5 +232,29 @@ def preprocess_volume(
             f"The brain of {image_path} does not fit in target shape {config.target_shape} "
             f"at {config.target_spacing_mm} mm; it would be cut off"
         )
+    if mask_transform is not None:
+        fitted_mask = np.asarray(mask_transform(fitted_mask), dtype=np.float32)
     normalised = normalise(fitted_image, fitted_mask, config.clip_percentiles)
     return normalised, fitted_mask.astype(np.uint8)
+
+
+def preprocess_segmentation(seg_path: Path, config: PreprocessingConfig) -> npt.NDArray[np.uint8]:
+    """Put the tissue labels on the grid of the cached image, for explaining predictions only.
+
+    Args:
+        seg_path: Segmentation NIfTI.
+        config: The preprocessing settings of the cache.
+
+    Returns:
+        Labels of shape ``config.target_shape``; its non-zero voxels equal the cached mask.
+
+    Raises:
+        FileNotFoundError: If the file is missing.
+        ValueError: If the segmentation is empty.
+    """
+    seg = reorient_ras(load_volume(seg_path))
+    spacing = [float(z) for z in seg.header.get_zooms()[:3]]
+    data = np.asanyarray(seg.dataobj, dtype=np.float32)
+    box = brain_bbox(data, spacing, config.bbox_margin_mm)
+    resampled = resample(data[box], spacing, config.target_spacing_mm, order=0)
+    return np.rint(crop_or_pad(resampled, config.target_shape)).astype(np.uint8)

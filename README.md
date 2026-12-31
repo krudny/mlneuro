@@ -4,8 +4,7 @@ Explainable 3D deep learning for classifying neurotypical vs spina bifida fetal 
 dataset), with Grad-CAM/attention maps and confounder analysis. University project; results are
 exploratory, not clinical.
 
-This README covers **Part 1** (data, preprocessing, folds, dataset interface). Models and
-explainability come later. Rules for contributors: [`CLAUDE.md`](CLAUDE.md). The run order is in
+This README covers the data pipeline, the models and their evaluation, and the explanations. Rules for contributors: [`CLAUDE.md`](CLAUDE.md). The run order is in
 "Running the pipeline" and the file formats in "Data contracts" below. What the real files look like
 and which decisions were taken: [`docs/data_notes.md`](docs/data_notes.md).
 
@@ -17,8 +16,64 @@ uv run pre-commit install      # once per clone
 uv run pytest                  # the whole suite, no data needed
 ```
 
-Always prefix Python commands with `uv run`. `torch` is capped below 2.16 in `pyproject.toml`
+If `uv sync` fails with a TLS `UnknownIssuer` error (a proxy with its own certificate), run
+`uv sync --system-certs`. Always prefix Python commands with `uv run`. `torch` is capped below 2.16 in `pyproject.toml`
 because MONAI 1.6.2 does not import on torch 2.16 (lift the cap together with a newer MONAI).
+
+## Quick start
+
+From a fresh clone to the results. You need [uv](https://docs.astral.sh/uv/) and the FeTA 2.4
+archive; all commands run from the repository root.
+
+1. Install the environment (add `--system-certs` if it fails with a TLS `UnknownIssuer` error):
+
+   ```bash
+   uv sync
+   ```
+
+2. Put the extracted archive in `data/raw/feta_2.4/` and the extended participants table (the one
+   with the `Spina Bifida` diagnosis, for example `participants-detailed.tsv`) at
+   `data/participants.tsv`:
+
+   ```bash
+   cp data/raw/feta_2.4/participants-detailed.tsv data/participants.tsv
+   ```
+
+3. Prepare the data and look at `reports/qc/*.png`:
+
+   ```bash
+   uv run fmri all
+   ```
+
+4. Train the four models. This takes hours, and `resnet18` is by far the slowest. For a quick
+   result train one model only (`uv run fmri train --model resnet18_ft`):
+
+   ```bash
+   uv run fmri train
+   ```
+
+5. Run the mask ablation, compare everything and explain the predictions:
+
+   ```bash
+   uv run fmri ablate
+   ```
+
+   ```bash
+   uv run fmri evaluate
+   ```
+
+   ```bash
+   uv run fmri explain
+   ```
+
+6. Render the results notebook and open `reports/02_results_and_discussion.html`:
+
+   ```bash
+   uv run jupyter nbconvert --to html --execute notebooks/02_results_and_discussion.ipynb --output-dir reports
+   ```
+
+On macOS, prefix a long command with `caffeinate -i` so that the machine does not sleep. A run that
+is interrupted has to be restarted for that model: finished folds are not skipped.
 
 ## Data placement
 
@@ -50,6 +105,44 @@ stderr, for example the name of a missing image).
 
 The EDA is [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) (committed without outputs; open it in
 Jupyter or run `uv run jupyter nbconvert --to notebook --execute notebooks/01_eda.ipynb --output-dir reports`).
+
+## Models and evaluation
+
+```bash
+uv run fmri train       # all four models, repeat 0 -> reports/models/
+uv run fmri evaluate    # models and baselines -> reports/evaluation/
+```
+
+| Model (`--model`) | What is trained |
+|---|---|
+| `small_cnn` | three convolution blocks, from scratch |
+| `resnet18` | the whole 3D ResNet-18, starting from MedicalNet weights |
+| `resnet18_ft` | `layer4` and the head; earlier layers frozen |
+| `attention_resnet18` | `layer4`, spatial attention and the head |
+
+`train` options: `--model`, `--repeat N` or `--all-repeats`, `--epochs` (30), `--batch-size` (4),
+`--device` (`auto`, `cpu`, `mps`, `cuda`), `--no-pretrained`. The MedicalNet weights are downloaded
+from Hugging Face on first use. Each fold holds out 20 % of its training part for early stopping
+(patience 7); the test fold is never used to choose anything. Predictions are in
+`reports/models/predictions_<run>.csv`, weights next to them (about 130 MB per ResNet fold).
+
+`evaluate` adds the confounder baselines (age, SRR quality, reconstruction method, all three) and a
+logistic regression on tissue volumes and fractions, on the same repeats as the models.
+
+## Explainability
+
+```bash
+uv run fmri ablate      # resnet18_ft again, images cut with the bounding box (--mask dilated)
+uv run fmri evaluate    # again, to include the ablation run
+uv run fmri explain     # heatmaps, attribution, confounder tables -> reports/xai/
+```
+
+`explain` uses repeat 0 and explains every subject with the model that did not train on it: 3D
+Grad-CAM for all models, the attention map for `attention_resnet18`. It writes `tissue_shares.csv`
+and `.png`, overlays of the most confident correct and incorrect cases, `confounders.csv` (AUC by
+reconstruction method, age half, surgery status) and `sensitivity.csv`. The tissue labels are used
+only here, never as a model input. [`notebooks/02_results_and_discussion.ipynb`](notebooks/02_results_and_discussion.ipynb)
+shows all of it.
 
 ## Data contracts
 
@@ -139,9 +232,8 @@ is called anatomical.
   background) is visible to a CNN and could be used as a shortcut, for example if the outline differs
   between classes or reconstruction methods. The same dependence means a new scan **without** a manual
   segmentation cannot be processed by this pipeline. The pipeline was deliberately not changed here.
-  Recommended ablation for teammates B and C: repeat one experiment with the image multiplied by a
-  dilated mask or a plain bounding box instead of the exact mask (the cached `_mask.npy` makes both a
-  one-liner) and compare the metrics and the Grad-CAM maps.
+  `fmri ablate` repeats the fine-tuned ResNet with a bounding box (or a dilated mask) instead. It
+  needs the raw images, because the cached background is already zero.
 * Head pose is not aligned (see the dataset section), and `qc_flag` only describes the scanner geometry.
 * 62 subjects, three strong confounders (see above): treat every number as exploratory.
 
@@ -157,8 +249,10 @@ src/fetal_mri_spina_bifida_xai/
     cache.py                  cache file names, fingerprint, batch preprocessing
     splits.py features.py     folds (make_folds, get_fold) and tissue volumes
     dataset.py transforms.py  FetalMRIDataset, MONAI transforms
-  evaluation/baselines.py     cv_auc: confounder and feature baselines under the repeated folds
-tests/                        mirrors src/ (tests/data, tests/evaluation); synthetic data only
+  models/                     nets.py (four classifiers), trainer.py (cross-validation)
+  evaluation/                 baselines.py, metrics.py, confounders.py (strata, mask ablation)
+  xai/                        gradcam.py, attribution.py, explain.py, commands.py
+tests/                        mirrors src/; synthetic data only
 configs/ docs/ notebooks/     config and overrides, data notes, EDA notebook
 ```
 

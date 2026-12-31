@@ -19,7 +19,7 @@ import pandas as pd
 
 from ..config import PreprocessingConfig
 from .labels import resolve_path
-from .preprocessing import preprocess_volume
+from .preprocessing import Array, preprocess_volume
 from .tables import require_columns
 
 logger = logging.getLogger(__name__)
@@ -159,7 +159,12 @@ def _write_atomically(path: Path, write: Callable[[BinaryIO], object]) -> None:
     partial.replace(path)
 
 
-def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConfig) -> Outcome:
+def preprocess_to_cache(
+    record: Record,
+    out_dir: Path,
+    config: PreprocessingConfig,
+    mask_transform: Callable[[Array], Array] | None = None,
+) -> Outcome:
     """Preprocess one volume into ``out_dir`` unless it is already cached with these settings.
 
     Every file is written under a temporary name and renamed, the meta file last: a volume counts
@@ -170,6 +175,8 @@ def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConf
         record: The volume to process.
         out_dir: Cache directory; created if missing.
         config: Preprocessing settings.
+        mask_transform: See :func:`preprocess_volume`. It is not part of the fingerprint, so
+            every transform needs its own ``out_dir``.
 
     Returns:
         ``SKIPPED`` if the volume is cached with these settings, otherwise ``PROCESSED``.
@@ -185,7 +192,7 @@ def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConf
         return Outcome.SKIPPED
     if stored is not None and stored != fingerprint:
         logger.info("%s was cached with other settings (%s), reprocessing", paths.key, stored)
-    image, mask = preprocess_volume(record.image_path, record.seg_path, config)
+    image, mask = preprocess_volume(record.image_path, record.seg_path, config, mask_transform)
     out_dir.mkdir(parents=True, exist_ok=True)
     _write_atomically(paths.image, lambda f: np.save(f, image.astype(np.float16)))
     _write_atomically(paths.mask, lambda f: np.save(f, mask))
@@ -195,7 +202,10 @@ def preprocess_to_cache(record: Record, out_dir: Path, config: PreprocessingConf
 
 
 def preprocess_all(
-    records: Sequence[Record], out_dir: Path, config: PreprocessingConfig
+    records: Sequence[Record],
+    out_dir: Path,
+    config: PreprocessingConfig,
+    mask_transform: Callable[[Array], Array] | None = None,
 ) -> BatchReport:
     """Preprocess many volumes; a failing one is recorded and the rest continue.
 
@@ -203,6 +213,7 @@ def preprocess_all(
         records: Volumes to process.
         out_dir: Cache directory.
         config: Preprocessing settings.
+        mask_transform: See :func:`preprocess_to_cache`.
 
     Returns:
         Which keys were processed, skipped, and failed (with the error message).
@@ -211,7 +222,7 @@ def preprocess_all(
     for record in records:
         key = cache_paths(out_dir, record.image_path).key
         try:
-            outcome = preprocess_to_cache(record, out_dir, config)
+            outcome = preprocess_to_cache(record, out_dir, config, mask_transform)
         except (FileNotFoundError, ValueError) as error:
             logger.warning("Preprocessing %s failed: %s", key, error)
             report.failed[key] = str(error)

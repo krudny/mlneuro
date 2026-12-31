@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from fetal_mri_spina_bifida_xai.cli import main
+from fetal_mri_spina_bifida_xai.config import load_config
 from fetal_mri_spina_bifida_xai.data.labels import read_labels
 
 from .conftest import truncate_file, write_scan
@@ -270,3 +271,44 @@ class TestEntryPoints:
             runpy.run_module("fetal_mri_spina_bifida_xai", run_name="__main__")
 
         assert raised.value.code == 1
+
+
+# Short CPU runs without downloading weights.
+FAST = ["--epochs", "1", "--no-pretrained", "--device", "cpu"]
+
+
+class TestModelCommands:
+    @pytest.mark.slow
+    def test_train_covers_all_four_models_and_evaluate_compares_them(self, prepared: Path) -> None:
+        reports = load_config(prepared).paths.reports_dir
+
+        assert _run(prepared, "train", *FAST) == 0
+        assert _run(prepared, "evaluate") == 0
+
+        summary = pd.read_csv(reports / "evaluation" / "summary.csv")
+        assert sorted(summary["model"].unique()) == [
+            "attention_resnet18",
+            "ga_only",
+            "ga_srr_recon",
+            "recon_only",
+            "resnet18",
+            "resnet18_ft",
+            "small_cnn",
+            "srr_only",
+            "tissue_volumes",
+        ]
+
+    @pytest.mark.slow
+    def test_one_model_can_be_trained_over_all_repeats(self, prepared: Path) -> None:
+        reports = load_config(prepared).paths.reports_dir
+
+        assert _run(prepared, "train", "--model", "small_cnn", "--all-repeats", *FAST) == 0
+
+        predictions = pd.read_csv(reports / "models" / "predictions_small_cnn.csv")
+        assert sorted(predictions["repeat"].unique()) == [0, 1]
+
+    def test_evaluate_scores_the_baselines_without_any_model(self, prepared: Path) -> None:
+        assert _run(prepared, "evaluate") == 0
+
+        summary = pd.read_csv(load_config(prepared).paths.reports_dir / "evaluation/summary.csv")
+        assert len(summary["model"].unique()) == 5

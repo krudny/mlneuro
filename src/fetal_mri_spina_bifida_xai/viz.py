@@ -1,4 +1,4 @@
-"""Slice montages for quality control, shared with the explainability work."""
+"""Figures: quality control montages, baseline plots and heatmap overlays."""
 
 import logging
 from collections.abc import Sequence
@@ -14,6 +14,9 @@ import numpy.typing as npt
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+# Columns of the tissue share table that are not shares.
+NOT_A_SHARE = ("model", "method", "subject_id", "label", "prob", "outcome")
 
 
 def central_slices(volume: npt.NDArray[np.floating]) -> list[npt.NDArray[np.floating]]:
@@ -154,6 +157,66 @@ def save_auc_barplot(auc: pd.DataFrame, path: Path) -> None:
     axis.barh(auc.index, auc["mean AUC"], xerr=auc["std over folds"], color="#4c72b0")
     axis.axvline(0.5, color="grey", ls="--")
     axis.set(xlim=(0.3, 1.05), xlabel="ROC-AUC (mean +- std over folds)", title="Baselines")
+    figure.tight_layout()
+    figure.savefig(path, dpi=110)
+    plt.close(figure)
+    logger.info("wrote %s", path)
+
+
+def save_heatmap_overlays(
+    cases: Sequence[tuple[str, npt.NDArray[np.floating], npt.NDArray[np.floating]]],
+    path: Path,
+    title: str,
+) -> None:
+    """Write one row per case: three slices through the heatmap peak, heatmap over the image.
+
+    Args:
+        cases: Triples of (title, image, heatmap in [0, 1]), volumes of one shape.
+        path: PNG file to write; its folder is created if needed.
+        title: Title of the figure.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure, axes = plt.subplots(len(cases), 3, figsize=(7, 2.4 * len(cases)), squeeze=False)
+    for row, (name, image, heatmap) in zip(axes, cases, strict=True):
+        x, y, z = np.unravel_index(int(heatmap.argmax()), heatmap.shape)
+        for axis, plane, heat in zip(
+            row,
+            (image[x], image[:, y], image[:, :, z]),
+            (heatmap[x], heatmap[:, y], heatmap[:, :, z]),
+            strict=True,
+        ):
+            axis.imshow(np.rot90(plane), cmap="gray", vmin=-2, vmax=3)
+            axis.imshow(np.rot90(heat), cmap="jet", vmin=0, vmax=1, alpha=0.35)
+            axis.axis("off")
+        row[0].set_title(name, fontsize=7, loc="left")
+    figure.suptitle(title, fontsize=9)
+    figure.tight_layout()
+    figure.savefig(path, dpi=110)
+    plt.close(figure)
+    logger.info("wrote %s", path)
+
+
+def save_tissue_share_barplot(shares_df: pd.DataFrame, path: Path) -> None:
+    """Write mean heatmap share per tissue, correct against incorrect, one panel per run.
+
+    Args:
+        shares_df: ``model, method, outcome`` and one column per tissue and ``boundary``.
+        path: PNG file to write; its folder is created if needed.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    columns = [c for c in shares_df.columns if c not in NOT_A_SHARE]
+    groups = list(shares_df.groupby(["model", "method"]))
+    figure, axes = plt.subplots(len(groups), 1, figsize=(8, 2.6 * len(groups)), squeeze=False)
+    positions = np.arange(len(columns))
+    for axis, (_, part) in zip(axes[:, 0], groups, strict=True):
+        correct = part["outcome"].isin(["TP", "TN"])
+        for offset, name, chosen in ((-0.2, "correct", correct), (0.2, "incorrect", ~correct)):
+            if chosen.to_numpy().any():
+                means = part.loc[chosen, columns].mean()
+                axis.bar(positions + offset, means, width=0.4, label=name)
+        axis.set_xticks(positions, columns)
+        axis.set_title(f"{part['model'].iloc[0]}, {part['method'].iloc[0]}", fontsize=9)
+        axis.legend(fontsize=7)
     figure.tight_layout()
     figure.savefig(path, dpi=110)
     plt.close(figure)

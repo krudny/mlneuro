@@ -15,6 +15,7 @@ from fetal_mri_spina_bifida_xai.data.preprocessing import (
     crop_or_pad,
     load_volume,
     normalise,
+    preprocess_segmentation,
     preprocess_volume,
     reorient_ras,
     resample,
@@ -444,3 +445,25 @@ class TestPreprocessingNumericsAreFrozen:
             hashlib.sha256(image.astype(np.float16).tobytes()).hexdigest()
             == "1f741510c50923e1efa6a8502cf19ec854aa288d5bf3041c80b6eff93d40bf0b"
         )
+
+
+class TestPreprocessSegmentation:
+    def test_labels_land_on_the_same_voxels_as_the_cached_mask(self, tmp_path: Path) -> None:
+        scan = write_scan(tmp_path, "sub-001_rec-mial", flip_x=True)
+
+        labels = preprocess_segmentation(scan.seg, SYNTHETIC_PREPROCESSING)
+
+        _, mask = preprocess_volume(scan.image, scan.seg, SYNTHETIC_PREPROCESSING)
+        # The synthetic blob carries the tissue value 3.
+        np.testing.assert_array_equal(labels, mask * 3)
+        assert labels.dtype == np.uint8
+
+
+class TestMaskTransform:
+    def test_the_replaced_mask_decides_what_stays_visible(self, tmp_path: Path) -> None:
+        scan = write_scan(tmp_path, "sub-001_rec-mial")
+
+        image, mask = preprocess_volume(scan.image, scan.seg, SYNTHETIC_PREPROCESSING, np.ones_like)
+
+        assert mask.sum() == 16**3
+        assert image[mask == 1].mean() == pytest.approx(0.0, abs=1e-5)
